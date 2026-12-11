@@ -1,0 +1,11 @@
+[package]
+name = "encrypt-decryptR"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.29"
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+base64 = "0.22"
+rand = "0.8"
