@@ -73,10 +73,17 @@ Points importants :
 
 ## Publier une version
 
+1. **Bumper la version dans `Cargo.toml`** (et `Cargo.lock` suit) puis committer : c'est elle qui
+   alimente `CFBundleShortVersionString` et la version embarquée dans les archives.
+2. Poser le tag sur le commit mergé de `main` :
+
 ```bash
-git tag -a v0.1.1 -m "..."   # sur un commit de main
-git push origin v0.1.1       # le miroir propage le tag, GitHub crée la release
+git tag -a v0.1.3 -m "..."   # sur un commit de main
+git push origin v0.1.3       # le miroir propage le tag, GitHub crée la release
 ```
+
+Un tag posé sur un `Cargo.toml` non bumpé produit un binaire qui s'annonce avec l'ancienne version :
+incohérence invisible dans l'interface, visible dans les propriétés du fichier.
 
 Le corps de la release vient de `.github/release-notes.md` (versionné) : un visiteur n'a pas à ouvrir
 `documentation/` pour savoir installer l'outil.
