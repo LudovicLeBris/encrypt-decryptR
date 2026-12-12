@@ -1,0 +1,290 @@
+# Workflow GitHub Actions — compilation des trois plateformes et publication des releases.
+#
+# Ne s'exécute PAS sur Forgejo : Forgejo lit `.forgejo/workflows`, pas `.github/workflows`.
+# Ce fichier sert au miroir public GitHub, qui fournit gratuitement des runners macOS, Windows
+# et Linux sur dépôt public. Voir documentation/03-build-macos.md.
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write # création de la release sur tag
+
+concurrency:
+  group: build-${{ github.ref }}
+  # Sur main, un run par commit : deux pushes rapprochés ne doivent pas s'annuler,
+  # sinon le badge de la vitrine passe au rouge pour un run superseded.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  BIN: encrypt-decryptR
+
+jobs:
+  # ------------------------------------------------------------------ macOS
+  build:
+    name: build (macos ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-latest = arm64 (M1). macos-15-intel = Intel.
+          # Compilation native sur chaque architecture : pas de cross-linking.
+          - arch: aarch64
+            target: aarch64-apple-darwin
+            runner: macos-latest
+          - arch: x86_64
+            target: x86_64-apple-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Rust stable est préinstallé sur les images macOS ; on n'ajoute que la cible.
+      - name: Ajouter la cible ${{ matrix.target }}
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/${{ matrix.target }}
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-cargo-
+
+      - name: Compiler (release)
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Alléger le binaire
+        run: strip -x target/${{ matrix.target }}/release/${{ env.BIN }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.arch }}
+          path: target/${{ matrix.target }}/release/${{ env.BIN }}
+          if-no-files-found: error
+          retention-days: 14
+
+  bundle:
+    name: bundle (macos universel)
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: bins
+
+      - name: Version depuis Cargo.toml
+        id: version
+        run: echo "value=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Assembler le .app universel
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          APP="Encrypt-decryptR.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+          lipo -create \
+            "bins/bin-aarch64/$BIN" \
+            "bins/bin-x86_64/$BIN" \
+            -output "$APP/Contents/MacOS/$BIN"
+          chmod +x "$APP/Contents/MacOS/$BIN"
+
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Encrypt-decryptR</string>
+            <key>CFBundleDisplayName</key><string>MuleSoft Secure Properties</string>
+            <key>CFBundleIdentifier</key><string>net.llb-pro.encrypt-decryptr</string>
+            <key>CFBundleExecutable</key><string>$BIN</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+          # Signature ad-hoc : nécessaire pour que macOS accepte le binaire sur Apple Silicon.
+          # Ce n'est PAS une signature Developer ID : le .app restera bloqué par Gatekeeper
+          # après téléchargement (déblocage manuel, voir la doc).
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "encrypt-decryptR-macos-universal.zip"
+
+      - name: Contrôles
+        run: |
+          set -euo pipefail
+          ARCHS="$(lipo -archs Encrypt-decryptR.app/Contents/MacOS/$BIN)"
+          echo "Architectures : $ARCHS"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Encrypt-decryptR.app/Contents/Info.plist
+          echo "$ARCHS" | grep -q 'x86_64'
+          echo "$ARCHS" | grep -q 'arm64'
+          {
+            echo "### macOS — binaire universel"
+            echo ""
+            echo "- architectures : \`$ARCHS\`"
+            echo "- version : \`$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Encrypt-decryptR.app/Contents/Info.plist)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: encrypt-decryptR-macos-universal.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  # ------------------------------------------------------------------ Linux
+  linux:
+    name: build (linux x86_64)
+    # Runner Ubuntu le plus ancien raisonnable : construire sur le plus récent lierait une
+    # glibc trop jeune pour les distributions en retard. `env` n'est pas autorisé dans
+    # `runs-on`, la valeur est donc écrite ici.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Dépendances de compilation de winit/glutin : sans les en-têtes X11 et Wayland,
+      # `cargo build` échoue sur les crates `wayland-sys` / `x11`.
+      - name: Dépendances système
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev \
+            libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-linux-x86_64-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-linux-x86_64-cargo-
+
+      - name: Compiler (release)
+        run: cargo build --release --locked
+
+      - name: Empaqueter
+        run: |
+          set -euo pipefail
+          strip target/release/$BIN
+          mkdir -p dist
+          cp target/release/$BIN dist/
+          cp README.md dist/
+          tar -czf encrypt-decryptR-linux-x86_64.tar.gz -C dist .
+          file dist/$BIN
+          ldd dist/$BIN | head -20
+          {
+            echo "### Linux — x86_64"
+            echo ""
+            echo "- runner : \`ubuntu-22.04\`"
+            echo "- archive : \`encrypt-decryptR-linux-x86_64.tar.gz\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: encrypt-decryptR-linux-x86_64.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+  # ------------------------------------------------------------------ Windows
+  windows:
+    name: build (windows x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-msvc-x86_64-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-msvc-x86_64-cargo-
+
+      - name: Compiler (release)
+        run: cargo build --release --locked
+
+      # src/main.rs porte `windows_subsystem = "windows"` hors debug : pas de console noire
+      # derrière la fenêtre. C'est une propriété du binaire, pas du packaging.
+      - name: Empaqueter
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item "target/release/$env:BIN.exe" dist/
+          Copy-Item README.md dist/
+          Compress-Archive -Path dist\* -DestinationPath encrypt-decryptR-windows-x86_64.zip -Force
+          Get-Item encrypt-decryptR-windows-x86_64.zip | Select-Object Name, Length
+          "### Windows — x86_64`n`n- archive : ``encrypt-decryptR-windows-x86_64.zip``" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: encrypt-decryptR-windows-x86_64.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  # ------------------------------------------------------------------ release
+  release:
+    name: release (tag v*)
+    needs: [bundle, linux, windows]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - name: Empreintes SHA-256
+        working-directory: assets
+        run: |
+          set -euo pipefail
+          ls -l
+          sha256sum * | tee SHA256SUMS
+
+      - name: Publier la release
+        working-directory: assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Un tag de préversion (v0.1.0-rc1) produit une prerelease : il n'écrase pas
+          # le lien « latest » de la vitrine.
+          PRERELEASE=""
+          case "$GITHUB_REF_NAME" in
+            *-*) PRERELEASE="--prerelease" ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" \
+            encrypt-decryptR-macos-universal.zip \
+            encrypt-decryptR-linux-x86_64.tar.gz \
+            encrypt-decryptR-windows-x86_64.zip \
+            SHA256SUMS \
+            --title "encrypt-decryptR $GITHUB_REF_NAME" \
+            --notes-file "$GITHUB_WORKSPACE/.github/release-notes.md" \
+            $PRERELEASE
+          gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[] | "\(.name)\t\(.size) o"'
