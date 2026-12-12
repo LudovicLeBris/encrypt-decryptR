@@ -156,7 +156,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # Un tag de préversion (v0.1.0-rc1) produit une prerelease : il n'écrase pas
+          # le lien « latest » de la vitrine.
+          PRERELEASE=""
+          case "$GITHUB_REF_NAME" in
+            *-*) PRERELEASE="--prerelease" ;;
+          esac
           gh release create "$GITHUB_REF_NAME" \
             encrypt-decryptR-macos-universal.zip sha256.txt \
             --title "encrypt-decryptR $GITHUB_REF_NAME" \
+            $PRERELEASE \
             --generate-notes
