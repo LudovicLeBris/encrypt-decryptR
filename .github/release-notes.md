@@ -3,26 +3,32 @@ officiel `secure-properties-tool-j17.jar`, sans JVM.
 
 ### Contenu de cette version
 
-- `encrypt-decryptR-macos-universal.zip` — application macOS universelle (Intel + Apple Silicon), à
-  glisser dans `/Applications`.
-- `sha256.txt` — empreinte SHA-256 de l'archive.
+| Plateforme | Archive |
+|---|---|
+| macOS (universel Intel + Apple Silicon) | `encrypt-decryptR-macos-universal.zip` |
+| Windows x64 | `encrypt-decryptR-windows-x86_64.zip` |
+| Linux x86_64 | `encrypt-decryptR-linux-x86_64.tar.gz` |
+| — | `SHA256SUMS` (empreintes des trois archives) |
 
-### Installation (macOS)
+### Installation
 
-1. Télécharger et dézipper `encrypt-decryptR-macos-universal.zip`.
-2. Glisser `Encrypt-decryptR.app` dans `/Applications`.
-3. Au premier lancement, macOS affiche « développeur non identifié » : l'application est signée
-   ad-hoc, pas notarisée par Apple. Clic droit sur l'application → **Ouvrir** → confirmer, ou
-   `xattr -d com.apple.quarantine /Applications/Encrypt-decryptR.app`.
+**macOS** — dézipper, glisser `Encrypt-decryptR.app` dans `/Applications`. Minimum macOS 11.
+Au premier lancement, macOS affiche « développeur non identifié » (application signée ad-hoc, pas
+notarisée) : clic droit sur l'application → **Ouvrir** → confirmer, ou
+`xattr -d com.apple.quarantine /Applications/Encrypt-decryptR.app`.
 
-Minimum : macOS 11.0.
+**Windows** — dézipper, lancer `encrypt-decryptR.exe`. SmartScreen affiche « Windows a protégé votre
+PC » : **Informations complémentaires** → **Exécuter quand même** (exécutable non signé).
 
-### Vérifier le binaire
+**Linux** — `tar -xzf encrypt-decryptR-linux-x86_64.tar.gz` puis `./encrypt-decryptR`. Requiert glibc
+2.35 ou plus, et un serveur X11 ou Wayland.
+
+### Vérifier le téléchargement
 
 ```bash
-shasum -a 256 encrypt-decryptR-macos-universal.zip   # comparer avec sha256.txt
-codesign --verify --verbose=2 Encrypt-decryptR.app   # signature ad-hoc valide
-lipo -archs Encrypt-decryptR.app/Contents/MacOS/encrypt-decryptR  # x86_64 arm64
+sha256sum -c SHA256SUMS        # Linux
+shasum -a 256 -c SHA256SUMS    # macOS
+certutil -hashfile <archive> SHA256   # Windows
 ```
 
 ### Compatibilité
@@ -31,5 +37,5 @@ AES-128/192/256 en mode CBC, IV dérivé de la clé (comportement par défaut de
 (`--use-random-iv`). Les valeurs produites sont déchiffrables par Mule et inversement. Détail du
 comportement et limites connues : `documentation/02-specifications-iteration-1.md` du dépôt.
 
-Le binaire est compilé par GitHub Actions sur les deux architectures, à partir du code source poussé
-sur ce dépôt.
+Les trois binaires sont compilés par GitHub Actions sur des runners natifs, à partir du code source
+poussé sur ce dépôt.

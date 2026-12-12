@@ -5,24 +5,26 @@ JAR officiel `secure-properties-tool-j17.jar`.
 
 Rust + [egui/eframe](https://github.com/emilk/egui). Aucune JVM requise, aucun accès réseau.
 
-[![build-macos](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build-macos.yml/badge.svg?branch=main)](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build-macos.yml)
+[![build](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build.yml)
 
 ## Télécharger
 
-**macOS — binaire universel (Intel + Apple Silicon)**
+| Plateforme | Archive | Notes |
+|---|---|---|
+| **macOS** (universel Intel + Apple Silicon) | [`encrypt-decryptR-macos-universal.zip`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/encrypt-decryptR-macos-universal.zip) | minimum macOS 11 |
+| **Windows** x64 | [`encrypt-decryptR-windows-x86_64.zip`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/encrypt-decryptR-windows-x86_64.zip) | exécutable autonome |
+| **Linux** x86_64 | [`encrypt-decryptR-linux-x86_64.tar.gz`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/encrypt-decryptR-linux-x86_64.tar.gz) | glibc 2.35+, X11 ou Wayland |
 
-[`encrypt-decryptR-macos-universal.zip`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/encrypt-decryptR-macos-universal.zip)
-— empreinte dans [`sha256.txt`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/sha256.txt)
+Empreintes des trois archives : [`SHA256SUMS`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/SHA256SUMS)
 
-Le zip contient `Encrypt-decryptR.app`, à glisser dans `/Applications`. Minimum macOS 11.
+Sur macOS, glisser `Encrypt-decryptR.app` dans `/Applications` ; sur Windows, dézipper et lancer le
+`.exe` ; sur Linux, `tar -xzf …` puis `./encrypt-decryptR`.
 
-> L'application est signée **ad-hoc**, pas notarisée par Apple. Au premier lancement, macOS affiche
-> « développeur non identifié » : clic droit sur l'app → **Ouvrir**, ou
-> `xattr -d com.apple.quarantine Encrypt-decryptR.app`. Détails :
-> [`documentation/03-build-macos.md`](documentation/03-build-macos.md).
-
-**Windows et Linux** — pas encore publiés. À compiler depuis les sources (voir ci-dessous) ;
-`cargo build --release` produit un binaire natif sans dépendance.
+> **Avertissement au premier lancement.** Les binaires ne sont ni notarisés par Apple ni signés pour
+> Windows : macOS affiche « développeur non identifié » (clic droit → **Ouvrir**, ou
+> `xattr -d com.apple.quarantine Encrypt-decryptR.app`) et SmartScreen affiche « Windows a protégé votre
+> PC » (**Informations complémentaires** → **Exécuter quand même**). Détails :
+> [`documentation/03-builds-et-releases.md`](documentation/03-builds-et-releases.md).
 
 Toutes les versions : [releases](https://github.com/LudovicLeBris/encrypt-decryptR/releases).
 
@@ -50,7 +52,7 @@ cargo clippy -- -D warnings
 |---|---|
 | [`documentation/01-objectif.md`](documentation/01-objectif.md) | Contexte, problème, objectif, périmètre |
 | [`documentation/02-specifications-iteration-1.md`](documentation/02-specifications-iteration-1.md) | Spécification de l'itération 1 telle que livrée : récits utilisateur, critères d'acceptation, algorithme, vecteurs de référence, limites |
-| [`documentation/03-build-macos.md`](documentation/03-build-macos.md) | Build macOS via GitHub Actions : miroir, workflow, Gatekeeper, limites |
+| [`documentation/03-builds-et-releases.md`](documentation/03-builds-et-releases.md) | Builds macOS / Windows / Linux via GitHub Actions : miroir, workflow, compatibilité, signature, limites |
 
 ## État
 
