@@ -165,5 +165,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             encrypt-decryptR-macos-universal.zip sha256.txt \
             --title "encrypt-decryptR $GITHUB_REF_NAME" \
-            $PRERELEASE \
-            --generate-notes
+            --notes-file .github/release-notes.md \
+            $PRERELEASE
