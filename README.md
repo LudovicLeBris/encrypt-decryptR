@@ -5,7 +5,7 @@ JAR officiel `secure-properties-tool-j17.jar`.
 
 Rust + [egui/eframe](https://github.com/emilk/egui). Aucune JVM requise, aucun accès réseau.
 
-[![build-macos](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build-macos.yml/badge.svg)](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build-macos.yml)
+[![build-macos](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build-macos.yml/badge.svg?branch=main)](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build-macos.yml)
 
 ## Télécharger
 
