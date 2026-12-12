@@ -2,6 +2,7 @@
 name = "encrypt-decryptR"
 version = "0.1.2"
 edition = "2021"
+license = "MIT"
 
 [dependencies]
 eframe = "0.29"
