@@ -7,6 +7,12 @@ Rust + [egui/eframe](https://github.com/emilk/egui). Aucune JVM requise, aucun a
 
 [![build](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build.yml)
 
+## Aperçu
+
+| Chiffrement | Déchiffrement |
+|---|---|
+| ![Fenêtre du chiffrement](documentation/captures/chiffrement.png) | ![Fenêtre du déchiffrement](documentation/captures/dechiffrement.png) |
+
 ## Télécharger
 
 | Plateforme | Archive | Notes |
