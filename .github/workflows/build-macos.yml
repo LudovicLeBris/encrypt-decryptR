@@ -1,0 +1,171 @@
+# Workflow GitHub Actions — compilation macOS.
+#
+# Ne s'exécute PAS sur Forgejo : Forgejo lit `.forgejo/workflows`, pas `.github/workflows`.
+# Ce fichier est présent pour le miroir public GitHub, qui fournit gratuitement des runners
+# macOS (stdio illimité sur dépôt public). Voir documentation/03-build-macos.md.
+name: build-macos
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write # création de la release sur tag
+
+concurrency:
+  group: build-macos-${{ github.ref }}
+  # Sur main, un run par commit : deux pushes rapprochés ne doivent pas s'annuler,
+  # sinon le badge de la vitrine passe au rouge pour un run superseded.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  BIN: encrypt-decryptR
+
+jobs:
+  build:
+    name: build (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macos-latest = arm64 (M1). macos-15-intel = Intel.
+          # Compilation native sur chaque architecture : pas de cross-linking.
+          - arch: aarch64
+            target: aarch64-apple-darwin
+            runner: macos-latest
+          - arch: x86_64
+            target: x86_64-apple-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Rust stable est préinstallé sur les images macOS ; on n'ajoute que la cible.
+      - name: Ajouter la cible ${{ matrix.target }}
+        run: rustup target add ${{ matrix.target }}
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target/${{ matrix.target }}
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ matrix.target }}-cargo-
+
+      - name: Compiler (release)
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Alléger le binaire
+        run: strip -x target/${{ matrix.target }}/release/${{ env.BIN }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.arch }}
+          path: target/${{ matrix.target }}/release/${{ env.BIN }}
+          if-no-files-found: error
+          retention-days: 14
+
+  bundle:
+    name: bundle universel (.app)
+    needs: build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: bins
+
+      - name: Version depuis Cargo.toml
+        id: version
+        run: echo "value=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+
+      - name: Assembler le .app universel
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          set -euo pipefail
+          APP="Encrypt-decryptR.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+
+          lipo -create \
+            "bins/bin-aarch64/$BIN" \
+            "bins/bin-x86_64/$BIN" \
+            -output "$APP/Contents/MacOS/$BIN"
+          chmod +x "$APP/Contents/MacOS/$BIN"
+
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>Encrypt-decryptR</string>
+            <key>CFBundleDisplayName</key><string>MuleSoft Secure Properties</string>
+            <key>CFBundleIdentifier</key><string>net.llb-pro.encrypt-decryptr</string>
+            <key>CFBundleExecutable</key><string>$BIN</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+
+          # Signature ad-hoc : nécessaire pour que macOS accepte le binaire sur Apple Silicon.
+          # Ce n'est PAS une signature Developer ID : le .app restera bloqué par Gatekeeper
+          # après téléchargement (déblocage manuel, voir la doc).
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "encrypt-decryptR-macos-universal.zip"
+
+      - name: Contrôles
+        run: |
+          set -euo pipefail
+          echo "Architectures : $(lipo -archs Encrypt-decryptR.app/Contents/MacOS/$BIN)"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Encrypt-decryptR.app/Contents/Info.plist
+          shasum -a 256 encrypt-decryptR-macos-universal.zip | tee sha256.txt
+          lipo -archs Encrypt-decryptR.app/Contents/MacOS/$BIN | grep -q 'x86_64' 
+          lipo -archs Encrypt-decryptR.app/Contents/MacOS/$BIN | grep -q 'arm64'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypt-decryptR-macos-universal
+          path: |
+            encrypt-decryptR-macos-universal.zip
+            sha256.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Résumé
+        run: |
+          {
+            echo "### macOS — binaire universel"
+            echo ""
+            echo "- architectures : \`$(lipo -archs Encrypt-decryptR.app/Contents/MacOS/$BIN)\`"
+            echo "- version : \`$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Encrypt-decryptR.app/Contents/Info.plist)\`"
+            echo "- archive : \`$(cat sha256.txt)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publier la release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Un tag de préversion (v0.1.0-rc1) produit une prerelease : il n'écrase pas
+          # le lien « latest » de la vitrine.
+          PRERELEASE=""
+          case "$GITHUB_REF_NAME" in
+            *-*) PRERELEASE="--prerelease" ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" \
+            encrypt-decryptR-macos-universal.zip sha256.txt \
+            --title "encrypt-decryptR $GITHUB_REF_NAME" \
+            --notes-file .github/release-notes.md \
+            $PRERELEASE
