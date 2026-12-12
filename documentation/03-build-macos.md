@@ -75,14 +75,42 @@ Developer ID et une étape de notarisation (`notarytool`). Hors périmètre à c
 | M-5 | Public dépend de GitHub | Si le miroir casse ou si le dépôt GitHub est supprimé, plus de build macOS. Le code reste sur Forgejo, seule la CI disparaît. |
 | M-6 | Le dépôt GitHub est public | Code, historique, doc et PR visibles et indexables. Décision assumée pour obtenir les runners gratuits. |
 
-## Vérifications faites localement (2026-12-12)
+## Vérifications
 
-Le workflow n'a pas pu être exécuté sur macOS depuis cette machine. Ce qui a été vérifié :
+**Premier run réel — 2026-12-12, run [#48984828066](https://github.com/LudovicLeBris/encrypt-decryptR/actions/runs/48984828066)**, déclenché par le push de `ci/build-macos`, durée totale 5 min 06 s :
+
+- `build (x86_64)` : succès ; `build (aarch64)` : succès ; `bundle universel (.app)` : succès (9 étapes, l'étape release `skipped`, aucun tag).
+- L'étape **Contrôles** est passée : `lipo -archs` renvoie bien `x86_64` **et** `arm64`, et `codesign --verify --strict` accepte la signature ad-hoc.
+- Artefacts produits :
+
+| Artefact | Taille | Contenu |
+|---|---|---|
+| `bin-x86_64` | 2 220 Ko | binaire Intel seul |
+| `bin-aarch64` | 2 196 Ko | binaire Apple Silicon seul |
+| `encrypt-decryptR-macos-universal` | 4 358 Ko | `Encrypt-decryptR.app` universel zippé + `sha256.txt` |
+
+**Vérifications préalables, faites avant le run** (elles n'ont pas été jetées, elles ont servi à ne pas pousser un YAML cassé) :
 
 - YAML valide, 2 jobs et 8 scripts `run` extraits et contrôlés avec `bash -n` : aucune erreur de syntaxe ;
 - script d'assemblage du bundle rejoué localement avec `lipo`, `codesign`, `ditto` et `chmod` simulés :
-  l'arborescence `.app` est produite, `Info.plist` est un plist valide (`plistlib`), la version est bien
-  injectée depuis `Cargo.toml`.
+  arborescence `.app` produite, `Info.plist` relu par `plistlib`, version injectée depuis `Cargo.toml`.
 
-Ce qui reste non vérifié et ne le sera qu'au premier run réel : téléchargement des artefacts entre jobs,
-`lipo` sur de vrais binaires, acceptation de la signature ad-hoc, démarrage effectif de l'application.
+**Ce que ces vérifications ne prouvent pas** : que l'application **démarre** sur un Mac. Aucune étape du
+workflow ne lance la GUI — un runner n'a pas d'affichage utilisable. Un binaire qui compile et dont la
+signature est valide n'est pas un binaire qui s'ouvre : ce contrôle reste manuel (M-4).
+
+## Incident rencontré : le miroir refusait le workflow
+
+Première synchronisation en échec :
+
+```
+refusing to allow a Personal Access Token to create or update workflow
+`.github/workflows/build-macos.yml` without `workflow` scope
+```
+
+GitHub interdit à un token HTTPS de créer ou modifier un fichier `.github/workflows/` sans la portée
+dédiée. Le correctif est **sur le token du miroir**, pas sur le dépôt : portée `workflow` (en plus de
+`repo`) pour un PAT classic, ou permission `Workflows: Read and write` (en plus de `Contents`) pour un
+fine-grained PAT. Un miroir en SSH avec deploy key en écriture échappe à la restriction. Rien à corriger
+dans le workflow : la branche n'était simplement jamais arrivée sur GitHub.
+
