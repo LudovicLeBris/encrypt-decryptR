@@ -68,3 +68,12 @@ référence de la spec sont le jeu de régression à reprendre.
 
 macOS est produit par GitHub Actions sur ce miroir public (runners macOS gratuits). Le développement se
 fait sur une forge Forgejo auto-hébergée ; ce dépôt en est le miroir de publication.
+
+## Licence
+
+**MIT** — voir [`LICENSE`](LICENSE). Utilisation, modification et redistribution autorisées, y compris
+dans un produit commercial, sous la seule condition de conserver l'avis de copyright et le texte de la
+licence. Aucune garantie.
+
+MuleSoft est une marque de Salesforce, Inc. Ce projet est indépendant, sans affiliation ni approbation.
+
