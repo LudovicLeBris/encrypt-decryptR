@@ -199,19 +199,34 @@ pub fn section<R>(
         .inner
 }
 
-/// Pastille d'état : disque dessiné puis libellé coloré.
+/// Pastille d'état : disque dessiné puis libellé coloré, rendus comme **un seul widget**.
 ///
-/// Le disque est peint plutôt qu'écrit avec un caractère « ● » : la police par défaut d'egui ne contient
-/// pas ce glyphe et affichait un carré vide.
+/// Le disque est peint plutôt qu'écrit avec un caractère « ● » (absent de la police d'egui), et la
+/// pastille n'utilise aucune mise en page imbriquée : elle conserve donc l'ordre point → texte même
+/// lorsqu'elle est posée dans un conteneur aligné à droite.
 pub fn pill(ui: &mut egui::Ui, color: Color32, text: &str, tooltip: Option<&str>) {
-    ui.horizontal(|ui| {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-        ui.painter().circle_filled(rect.center(), 4.0, color);
-        let label = ui.label(RichText::new(text).color(color).size(12.0));
-        if let Some(tooltip) = tooltip {
-            label.on_hover_text(tooltip);
-        }
-    });
+    const DOT: f32 = 10.0;
+    const GAP: f32 = 6.0;
+
+    let font = egui::FontId::proportional(12.0);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, color);
+    let height = galley.size().y.max(DOT);
+    let size = egui::vec2(DOT + GAP + galley.size().x, height);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+
+    let painter = ui.painter();
+    painter.circle_filled(egui::pos2(rect.left() + DOT / 2.0, rect.center().y), 4.0, color);
+    painter.galley(
+        egui::pos2(rect.left() + DOT + GAP, rect.center().y - galley.size().y / 2.0),
+        galley,
+        color,
+    );
+
+    if let Some(tooltip) = tooltip {
+        response.on_hover_text(tooltip);
+    }
 }
 
 /// Texte secondaire discret.
