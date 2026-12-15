@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.5
+Name=encrypt-decryptR
+GenericName=Secure Properties Tool
+Comment=Chiffrement et déchiffrement des secure properties MuleSoft
+Exec=encrypt-decryptR
+Icon=encrypt-decryptR
+Terminal=false
+Categories=Development;Utility;
+Keywords=mulesoft;secure;properties;encrypt;decrypt;aes;
+StartupNotify=true
+StartupWMClass=encrypt-decryptR

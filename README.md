@@ -11,9 +11,9 @@ JVM locale pour recouper les valeurs avec le runtime de référence.
 
 ## Aperçu
 
-| Chiffrement | Déchiffrement |
+| Thème sombre | Thème clair |
 |---|---|
-| ![Fenêtre du chiffrement](documentation/captures/chiffrement.png) | ![Fenêtre du déchiffrement](documentation/captures/dechiffrement.png) |
+| ![Interface en thème sombre](documentation/captures/interface-sombre.png) | ![Interface en thème clair](documentation/captures/interface-clair.png) |
 
 ## Télécharger
 
@@ -46,6 +46,20 @@ Toutes les versions : [releases](https://github.com/LudovicLeBris/encrypt-decryp
 
 Les valeurs produites sont compatibles octet pour octet avec celles de Mule : la même clé et le même
 texte donnent la même sortie, et Mule déchiffre ce que produit l'outil.
+
+### Thème, zoom, raccourcis
+
+- **Thème** : sombre par défaut ; le bouton de la barre supérieure bascule en clair, et le choix est
+  mémorisé. Aucun suivi automatique du thème du système.
+- **Zoom** : `−` / pourcentage / `+` dans la barre supérieure (20 % à 500 %, pas de 10 %) ; cliquer sur le
+  pourcentage revient à 100 %. Le facteur est mémorisé.
+- **Raccourcis** : `Ctrl+Entrée` lance l'opération, `Ctrl+Maj+C` copie le résultat, `Ctrl +` / `Ctrl -` /
+  `Ctrl 0` agissent sur le zoom (`Cmd` sur macOS).
+- Taille et position de la fenêtre sont retrouvées au lancement suivant.
+- La fenêtre porte son icône et s'annonce comme `encrypt-decryptR` au système : plus de « inconnu » dans le
+  sélecteur de tâches.
+
+Détails et limites : [`documentation/05-interface.md`](documentation/05-interface.md).
 
 ### Mode JAR MuleSoft
 
@@ -87,17 +101,23 @@ PATH=/chemin/vers/jre-17/bin:$PATH MULESOFT_JAR=/chemin/secure-properties-tool.j
 | [`documentation/02-specifications-iteration-1.md`](documentation/02-specifications-iteration-1.md) | Spécification de l'itération 1 telle que livrée : récits utilisateur, critères d'acceptation, algorithme, vecteurs de référence, limites |
 | [`documentation/03-builds-et-releases.md`](documentation/03-builds-et-releases.md) | Builds macOS / Windows / Linux via GitHub Actions : miroir, workflow, compatibilité, signature, limites |
 | [`documentation/04-moteur-jar.md`](documentation/04-moteur-jar.md) | Moteur JAR : prérequis Java, grammaire réelle du JAR, vérification, messages d'erreur, limites |
+| [`documentation/05-interface.md`](documentation/05-interface.md) | Interface : blocs, thème clair/sombre, zoom, raccourcis, mémoire de fenêtre, fichier de configuration |
 | [`specs/moteur-jar/`](specs/moteur-jar/) | Exigences, conception technique et découpage de l'itération 2 |
+| [`specs/refonte-ui/`](specs/refonte-ui/) | Exigences, conception technique et découpage de l'itération 3 (interface) |
 
 ## État
 
-**0.2.0** — deux moteurs de calcul.
+**0.2.0 publiée.** Itération 3 (interface) développée sur branche, non publiée à ce stade.
 
 - Itération 1 : AES (128/192/256) en mode CBC, IV dérivé de la clé (comportement MuleSoft par défaut) ou
   IV aléatoire, format `![...]` optionnel.
 - Itération 2 : second moteur exécutant le JAR officiel MuleSoft, choix mémorisé entre deux lancements,
   vérification explicite de Java et du JAR. 30 tests automatisés, dont la recette croisée des deux moteurs
   contre le JAR réel (vecteurs de référence, round-trip, équivalence stricte).
+- Itération 3 : interface en blocs titrés, thème clair/sombre mémorisé, zoom 20–500 % mémorisé, actions
+  Coller / Effacer / Copier, indicateur de validité de la clé, raccourcis clavier, mémoire de fenêtre,
+  icône et identité `encrypt-decryptR` pour le système — calculs strictement inchangés. 41 tests
+  automatisés.
 
 macOS est produit par GitHub Actions sur ce miroir public (runners macOS gratuits). Le développement se
 fait sur une forge Forgejo auto-hébergée ; ce dépôt en est le miroir de publication.
