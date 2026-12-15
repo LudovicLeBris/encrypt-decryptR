@@ -178,12 +178,19 @@ pub fn section<R>(
         .inner
 }
 
-/// Pastille d'état colorée, avec une infobulle facultative.
+/// Pastille d'état : disque dessiné puis libellé coloré.
+///
+/// Le disque est peint plutôt qu'écrit avec un caractère « ● » : la police par défaut d'egui ne contient
+/// pas ce glyphe et affichait un carré vide.
 pub fn pill(ui: &mut egui::Ui, color: Color32, text: &str, tooltip: Option<&str>) {
-    let label = ui.label(RichText::new(format!("● {text}")).color(color).size(12.0));
-    if let Some(tooltip) = tooltip {
-        label.on_hover_text(tooltip);
-    }
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+        ui.painter().circle_filled(rect.center(), 4.0, color);
+        let label = ui.label(RichText::new(text).color(color).size(12.0));
+        if let Some(tooltip) = tooltip {
+            label.on_hover_text(tooltip);
+        }
+    });
 }
 
 /// Texte secondaire discret.

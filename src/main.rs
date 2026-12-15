@@ -20,8 +20,10 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-const DEFAULT_SIZE: [f32; 2] = [720.0, 680.0];
-const MIN_SIZE: [f32; 2] = [560.0, 520.0];
+const DEFAULT_SIZE: [f32; 2] = [780.0, 900.0];
+const MIN_SIZE: [f32; 2] = [600.0, 560.0];
+/// Délai minimal entre deux écritures déclenchées par un redimensionnement.
+const GEOMETRY_SAVE_INTERVAL: Duration = Duration::from_secs(3);
 /// Durée pendant laquelle le bouton de copie affiche « Copié ».
 const COPY_FEEDBACK: Duration = Duration::from_millis(1500);
 
@@ -43,7 +45,9 @@ fn main() -> eframe::Result<()> {
         viewport = viewport.with_icon(icon);
     }
     if let Some(geometry) = config.window {
-        viewport = viewport.with_position([geometry.x, geometry.y]);
+        if let (Some(x), Some(y)) = (geometry.x, geometry.y) {
+            viewport = viewport.with_position([x, y]);
+        }
     }
 
     let options = eframe::NativeOptions {
@@ -103,6 +107,8 @@ struct MuleApp {
     /// Dernière géométrie observée : mémorisée en continu, écrite seulement à la demande de fermeture.
     geometry: Option<WindowGeometry>,
     geometry_saved: bool,
+    last_persist: Option<Instant>,
+    jar_details_open: bool,
     copied_at: Option<Instant>,
     paste_requested: bool,
 }
@@ -137,6 +143,8 @@ impl MuleApp {
             zoom: config.zoom,
             geometry: config.window,
             geometry_saved: false,
+            last_persist: None,
+            jar_details_open: true,
             copied_at: None,
             paste_requested: false,
         };
@@ -172,6 +180,7 @@ impl MuleApp {
             zoom: self.zoom,
             window: self.geometry,
         };
+        self.last_persist = Some(Instant::now());
         if let Err(err) = config::save(&config) {
             self.config_warning = Some(err);
         }
@@ -199,6 +208,7 @@ impl MuleApp {
         });
 
         self.verification = None;
+        self.jar_details_open = true;
         self.verification_job = Some(VerificationJob { rx });
     }
 
@@ -262,6 +272,7 @@ impl MuleApp {
                 Ok((java, Ok(version))) => {
                     self.engine.java = java;
                     self.verified = true;
+                    self.jar_details_open = false;
                     self.verification = Some(Ok(format!("Java {version} — JAR vérifié")));
                 }
                 Ok((java, Err(err))) => {
@@ -293,23 +304,46 @@ impl MuleApp {
         }
     }
 
-    /// Relevé de la géométrie à chaque frame ; l'écriture disque n'a lieu qu'à la fermeture.
+    /// Relevé de la géométrie à chaque frame.
+    ///
+    /// La taille vient de `inner_rect` et suffit : sous Wayland, `outer_rect` reste absent, et exiger la
+    /// position revenait à ne rien mémoriser du tout. La position n'est retenue que si le compositeur la
+    /// communique.
     fn track_geometry(&mut self, ctx: &egui::Context) {
         let (inner, outer) = ctx.input(|i| {
             let viewport = i.viewport();
             (viewport.inner_rect, viewport.outer_rect)
         });
 
-        if let (Some(inner), Some(outer)) = (inner, outer) {
-            let geometry = WindowGeometry {
-                width: inner.width(),
-                height: inner.height(),
-                x: outer.min.x,
-                y: outer.min.y,
-            };
-            if config::sanitize_geometry(Some(geometry)).is_some() {
+        let Some(inner) = inner else { return };
+
+        // `inner_rect` est en points d'interface, donc divisé par le zoom : on repasse en points logiques
+        // pour que la taille mémorisée ne dépende pas du facteur de zoom en cours.
+        let zoom = ctx.zoom_factor();
+        let geometry = WindowGeometry {
+            width: config::to_logical_points(inner.width(), zoom),
+            height: config::to_logical_points(inner.height(), zoom),
+            x: outer.map(|rect| config::to_logical_points(rect.min.x, zoom)),
+            y: outer.map(|rect| config::to_logical_points(rect.min.y, zoom)),
+        };
+
+        if let Some(geometry) = config::sanitize_geometry(Some(geometry)) {
+            if self.geometry != Some(geometry) {
                 self.geometry = Some(geometry);
+                self.persist_throttled();
             }
+        }
+    }
+
+    /// Écriture au plus une fois toutes les trois secondes : une session GNOME qui se termine sans
+    /// demander la fermeture de la fenêtre n'aura pas perdu la dernière taille.
+    fn persist_throttled(&mut self) {
+        let due = self
+            .last_persist
+            .map(|at| at.elapsed() >= GEOMETRY_SAVE_INTERVAL)
+            .unwrap_or(true);
+        if due {
+            self.persist();
         }
     }
 
@@ -492,8 +526,8 @@ impl MuleApp {
             }
         });
 
-        egui::CollapsingHeader::new("Détails et prérequis")
-            .default_open(!self.verified)
+        let response = egui::CollapsingHeader::new("Détails et prérequis")
+            .open(Some(self.jar_details_open))
             .show(ui, |ui| {
                 if let Some(verification) = &self.verification {
                     match verification {
@@ -528,6 +562,12 @@ impl MuleApp {
                      l'exécution : c'est une limite du JAR, pas de l'outil.",
                 );
             });
+
+        // L'ouverture est pilotée par nous (elle se replie seule après une vérification réussie), donc
+        // c'est le clic sur l'en-tête qui fait foi, pas l'état interne d'egui.
+        if response.header_response.clicked() {
+            self.jar_details_open = !self.jar_details_open;
+        }
     }
 
     fn cipher_section(&mut self, ui: &mut egui::Ui, palette: &Palette) {

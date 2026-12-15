@@ -51,7 +51,9 @@ garder le formulaire compact.*
 - **CA-2.3** Le repli du bloc JAR n'empêche jamais de vérifier : la pastille d'état reste cliquable ou
   accompagnée d'un bouton d'action accessible sans déplier l'encart.
 - **CA-2.4** Le bouton d'action principal (Chiffrer / Déchiffrer) reste visible **sans défilement** dans les
-  deux moteurs, à la taille minimale de fenêtre.
+  deux moteurs, à la taille de fenêtre **par défaut**.
+- **CA-2.5** L'encart de détails se replie de lui-même dès qu'une vérification **réussit** ; il se déplie
+  au lancement d'une vérification, pour montrer la progression ou l'erreur.
 
 ### US-3 — Voir d'un coup d'œil si ma clé est utilisable
 
@@ -108,6 +110,12 @@ ne pas la redimensionner à chaque lancement.*
   la taille par défaut ; l'application démarre toujours normalement.
 - **CA-6.3** Le champ « Résultat » occupe la hauteur restante de la fenêtre et se redimensionne avec elle,
   avec une hauteur minimale de trois lignes.
+- **CA-6.5** La taille est mémorisée même quand la position ne l'est pas (compositeur Wayland) : la fenêtre
+  rouvre à la bonne taille, placée par le système.
+- **CA-6.6** La taille mémorisée est indépendante du facteur de zoom : un zoom à 130 % ne fait pas
+  rétrécir la fenêtre au lancement suivant.
+- **CA-6.7** Taille par défaut 780 × 900, minimum 600 × 560 : les blocs MOTEUR, CHIFFREMENT, ENTRÉE et le
+  bouton d'action sont visibles sans défilement au premier lancement.
 - **CA-6.4** Le fichier de configuration reste en JSON lisible, dans le même dossier, et ne contient
   toujours **aucune clé de chiffrement ni texte saisi**. Un fichier au format de la version 1 (moteur et
   chemin du JAR) est lu sans perte de réglage.
@@ -140,6 +148,7 @@ afin de travailler dans le confort visuel correspondant à mon écran et à mon 
   ni le facteur de zoom courant.
 - **CA-8.5** Les deux thèmes conservent les contrastes prévus par les critères de US-1 : titres de blocs,
   textes secondaires, pastilles d'état et messages d'erreur restent lisibles et distinguables dans les deux.
+  Les pastilles dessinent leur point, elles ne s'appuient pas sur un caractère absent de la police font.
 - **CA-8.6** Le thème est une préférence **fixe** (jamais un suivi automatique du thème du système), un
   basculement manuel étant la seule façon d'en changer.
 

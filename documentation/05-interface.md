@@ -62,12 +62,17 @@ caractères visibles. L'indicateur est **informatif** : il ne désactive jamais 
 
 ## 6. Mémoire de fenêtre
 
-- Taille et position sont relevées en continu et écrites sur disque à la demande de fermeture.
-- Valeurs par défaut : 720 × 680, minimum 560 × 520.
-- Une géométrie aberrante (taille nulle, négative, hors bornes, coordonnée non finie) est ignorée et la
-  taille par défaut s'applique.
-- Sous Wayland, certains compositeurs ne fournissent pas la position extérieure de la fenêtre : la taille
-  est alors conservée, la position non. Comportement normal, pas une erreur.
+- Taille et position sont relevées en continu et écrites sur disque au plus une fois toutes les trois
+  secondes, puis à la demande de fermeture. Une session qui se termine sans fermer la fenêtre ne perd donc
+  pas la dernière taille.
+- Valeurs par défaut : 780 × 900, minimum 600 × 560 — de quoi afficher les blocs MOTEUR, CHIFFREMENT et
+  ENTRÉE sans défilement, même avec le mode JAR.
+- La taille mémorisée est en points logiques, indépendants du facteur de zoom : régler le zoom à 130 % ne
+  fait pas rétrécir la fenêtre au lancement suivant.
+- Une géométrie aberrante (taille nulle, négative, hors bornes) est ignorée et la taille par défaut
+  s'applique.
+- La position est **facultative** : sous Wayland, le compositeur ne la communique pas (et l'ignore à la
+  restauration). La taille, elle, est toujours mémorisée ; la fenêtre est alors placée par le système.
 
 ## 7. Fichier de configuration
 

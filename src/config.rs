@@ -62,12 +62,17 @@ impl AppTheme {
 }
 
 /// Taille et position de la fenêtre, en points egui.
+///
+/// La position est facultative : sous Wayland, le compositeur ne la communique pas (et l'ignore à la
+/// restauration), seule la taille y est réellement mémorisable.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WindowGeometry {
     pub width: f32,
     pub height: f32,
-    pub x: f32,
-    pub y: f32,
+    #[serde(default)]
+    pub x: Option<f32>,
+    #[serde(default)]
+    pub y: Option<f32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -101,6 +106,20 @@ impl Default for Config {
     }
 }
 
+/// Convertit une dimension exprimée en points d'interface (déjà divisée par le facteur de zoom d'egui) en
+/// points logiques, unité attendue par le gestionnaire de fenêtres.
+///
+/// Mémoriser la valeur brute faisait rétrécir la fenêtre à chaque lancement dès que le zoom dépassait
+/// 100 % : 780 points logiques étaient relus comme 780 points d'interface, soit 1014 physiques.
+pub fn to_logical_points(ui_points: f32, zoom: f32) -> f32 {
+    let zoom = if zoom.is_finite() && zoom > 0.0 {
+        zoom
+    } else {
+        1.0
+    };
+    ui_points * zoom
+}
+
 /// Ramène un facteur de zoom dans les bornes utilisables, arrondi au dixième.
 ///
 /// Une valeur non finie (JSON contenant `NaN`) retombe sur 100 %.
@@ -122,16 +141,20 @@ pub fn sanitize_geometry(geometry: Option<WindowGeometry>) -> Option<WindowGeome
         && geometry.height.is_finite()
         && (MIN_WINDOW_WIDTH..=MAX_WINDOW_WIDTH).contains(&geometry.width)
         && (MIN_WINDOW_HEIGHT..=MAX_WINDOW_HEIGHT).contains(&geometry.height);
-    let position_ok = geometry.x.is_finite()
-        && geometry.y.is_finite()
-        && geometry.x.abs() <= MAX_ABS_COORD
-        && geometry.y.abs() <= MAX_ABS_COORD;
-
-    if size_ok && position_ok {
-        Some(geometry)
-    } else {
-        None
+    if !size_ok {
+        return None;
     }
+
+    // La position est facultative : une coordonnée non finie est simplement oubliée, la taille — elle —
+    // reste mémorisable.
+    let position_ok = |value: f32| value.is_finite() && value.abs() <= MAX_ABS_COORD;
+
+    Some(WindowGeometry {
+        width: geometry.width,
+        height: geometry.height,
+        x: geometry.x.filter(|v| position_ok(*v)),
+        y: geometry.y.filter(|v| position_ok(*v)),
+    })
 }
 
 /// Emplacement du fichier de configuration pour la plateforme courante.
@@ -238,8 +261,8 @@ mod tests {
         WindowGeometry {
             width,
             height,
-            x,
-            y,
+            x: Some(x),
+            y: Some(y),
         }
     }
 
@@ -320,6 +343,14 @@ mod tests {
     }
 
     #[test]
+    fn taille_logique_independante_du_zoom() {
+        assert_eq!(to_logical_points(780.0, 1.0), 780.0);
+        assert_eq!(to_logical_points(600.0, 1.3), 780.0);
+        assert_eq!(to_logical_points(156.0, 5.0), 780.0);
+        assert_eq!(to_logical_points(780.0, f32::NAN), 780.0);
+    }
+
+    #[test]
     fn zoom_assaini_a_la_lecture() {
         assert_eq!(sanitize_zoom(0.05), MIN_ZOOM);
         assert_eq!(sanitize_zoom(12.0), MAX_ZOOM);
@@ -343,13 +374,39 @@ mod tests {
             sanitize_geometry(Some(geometry(300.0, 200.0, 10.0, 10.0))),
             None
         );
+        // Coordonnée non finie : la position est oubliée, la taille conservée.
         assert_eq!(
             sanitize_geometry(Some(geometry(720.0, 680.0, f32::NAN, 10.0))),
-            None
+            Some(WindowGeometry {
+                width: 720.0,
+                height: 680.0,
+                x: None,
+                y: Some(10.0),
+            })
         );
         assert_eq!(
             sanitize_geometry(Some(geometry(720.0, 680.0, f32::INFINITY, 10.0))),
-            None
+            Some(WindowGeometry {
+                width: 720.0,
+                height: 680.0,
+                x: None,
+                y: Some(10.0),
+            })
+        );
+        // Taille seule (Wayland) : conservée, position absente.
+        assert_eq!(
+            sanitize_geometry(Some(WindowGeometry {
+                width: 720.0,
+                height: 680.0,
+                x: None,
+                y: None,
+            })),
+            Some(WindowGeometry {
+                width: 720.0,
+                height: 680.0,
+                x: None,
+                y: None,
+            })
         );
         assert_eq!(
             sanitize_geometry(Some(geometry(720.0, 680.0, 120.0, 80.0))),
