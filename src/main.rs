@@ -751,15 +751,15 @@ impl MuleApp {
         }
     }
 
-    fn result_panel(&mut self, ui: &mut egui::Ui) {
+    fn result_panel(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let copied = self
             .copied_at
             .map(|at| at.elapsed() < COPY_FEEDBACK)
             .unwrap_or(false);
 
-        ui.add_space(4.0);
+        ui.add_space(8.0);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Résultat").strong());
+            appearance::title(ui, palette, "Résultat");
             if !self.output.is_empty() {
                 appearance::muted(ui, &format!("{} caractères", self.output.chars().count()));
             }
@@ -849,7 +849,7 @@ impl eframe::App for MuleApp {
             .resizable(true)
             .default_height(180.0)
             .min_height(96.0)
-            .show(ctx, |ui| self.result_panel(ui));
+            .show(ctx, |ui| self.result_panel(ui, &palette));
 
         egui::CentralPanel::default().show(ctx, |ui| {
             if let Some(warning) = &self.config_warning {

@@ -36,6 +36,9 @@ lis le résultat, afin de ne pas hésiter entre deux contrôles voisins.*
   vérifications, texte rouge pour les erreurs, texte gris secondaire pour les indications.
 - **CA-1.4** La hiérarchie typographique distingue au plus trois niveaux (titre d'application, titre de bloc,
   texte courant) et reste identique entre les deux opérations.
+- **CA-1.5** Le titre du panneau « RÉSULTAT » utilise exactement le même format que les titres de blocs du
+  corps (majuscules, graisse forte, couleur d'accent, même corps) : il ne doit pas apparaître plus petit ni
+  en couleur de texte courant.
 
 ### US-2 — Ne plus être gêné par le mode JAR quand il n'est pas utilisé
 

@@ -166,15 +166,26 @@ pub fn apply(ctx: &egui::Context, theme: AppTheme) {
     });
 }
 
+/// Titre de bloc : capitales, graisse forte, couleur d'accent. Utilisé par les blocs du corps et par le
+/// panneau « RÉSULTAT », pour que tous les titres aient exactement le même format.
+pub fn title(ui: &mut egui::Ui, p: &Palette, text: &str) {
+    ui.label(
+        RichText::new(text.to_uppercase())
+            .strong()
+            .size(13.0)
+            .color(p.accent),
+    );
+}
+
 /// Bloc titré : titre coloré, puis cadre arrondi de largeur pleine.
 pub fn section<R>(
     ui: &mut egui::Ui,
     p: &Palette,
-    title: &str,
+    heading: &str,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
     ui.add_space(10.0);
-    ui.label(RichText::new(title).strong().size(13.0).color(p.accent));
+    title(ui, p, heading);
 
     egui::Frame::none()
         .fill(p.surface)
