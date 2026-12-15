@@ -182,9 +182,11 @@ Ajouts, sans réorganisation du reste :
    inchangé, donc US-1 CA-1.3 est satisfait structurellement.
 
 Sélecteur de fichiers : crate `egui-file-dialog` (dialogue **dans** la fenêtre, pur egui). Motif : `rfd`
-tire GTK3 sous Linux et casse la compilation sans `libgtk-3-dev` ; le dialogue intégré n'ajoute aucune
-dépendance système et se comporte pareil sur les trois OS. Filtre `*.jar`, démarrage dans le dernier
-dossier utilisé si connu.
+tire GTK3 sous Linux et casse la compilation sans `libgtk-3-dev` ; sa variante `xdg-desktop-portal` n'est
+utilisable que si le service est présent sur la machine, ce qui n'est pas le cas ici. Le dialogue intégré
+n'ajoute aucune dépendance système et se comporte pareil sur les trois OS ; contrepartie assumée : ce n'est
+pas une boîte native (limite L-13 de `documentation/04-moteur-jar.md`). Filtre `*.jar`, démarrage dans le
+dernier dossier utilisé si connu.
 
 Vérification (CA-5.2, CA-5.3) : deux temps, exécutés aussi dans le fil de travail —
 `java -version` (présence + version, lue sur stderr, première ligne entre guillemets), puis un appel réel

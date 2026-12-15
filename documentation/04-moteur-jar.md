@@ -91,6 +91,7 @@ et un rappel s'affiche.
 | L-10 | Le mode dégrade volontairement les performances contre la garantie de conformité ; le moteur interne reste le défaut. |
 | L-11 | Les messages d'erreur du JAR sont en anglais ; la traduction française les précède mais ne les remplace pas. |
 | L-12 | Aucune détection automatique du JAR dans les dossiers d'Anypoint Studio : le chemin est choisi à la main. |
+| L-13 | Le sélecteur de fichier est **dessiné par l'application** (dialogue egui intégré à la fenêtre), pas une boîte de dialogue native de l'OS : il n'offre ni favoris, ni lecteurs réseau, ni les raccourcis habituels du système. Choix assumé pour ne dépendre d'aucune bibliothèque graphique système ; un dialogue natif (`rfd`) exigerait GTK3 sous Linux, ou le service `xdg-desktop-portal`. |
 
 ## 7. Tests
 
