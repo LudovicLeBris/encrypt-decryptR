@@ -143,8 +143,10 @@ egui fournit déjà tout le nécessaire ; on **n'implémente aucune formule** :
 
 ## 9. Actions et retours
 
-- `Coller` : `ctx.input(|i| i.clipboard.clone())` → si `Some(text)`, remplace le contenu du champ Entrée ;
-  sinon rien. Pas d'accès au presse-papier natif, donc aucune dépendance supplémentaire.
+- `Coller` : egui 0.29 n'expose pas de lecture directe du presse-papier (seule l'écriture, `ctx.copy_text`,
+  existe). On donne le focus au champ Entrée puis on envoie `ViewportCommand::RequestPaste` ; `egui-winit`
+  lit alors le presse-papier système et livre un événement `Paste` inséré à la position du curseur. Un
+  presse-papier vide ou non textuel ne produit aucun événement : le champ reste inchangé (`CA-4.2`).
 - `Effacer` : vide le champ concerné, remet `error`/`output` à vide quand c'est la sortie.
 - `Copier` : `ctx.copy_text(output.clone())` puis `self.copied_at = Some(Instant::now())` ; le libellé du
   bouton affiche « Copié » pendant 1,5 s (`ctx.request_repaint_after`), ce qui satisfait `CA-4.3` sans
