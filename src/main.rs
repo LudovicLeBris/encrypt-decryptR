@@ -26,8 +26,13 @@ const MIN_SIZE: [f32; 2] = [600.0, 560.0];
 const GEOMETRY_SAVE_INTERVAL: Duration = Duration::from_secs(3);
 /// Durée pendant laquelle le bouton de copie affiche « Copié ».
 const COPY_FEEDBACK: Duration = Duration::from_millis(1500);
-/// Part de la hauteur de fenêtre occupée par le panneau Résultat (redimensionnable ensuite à la souris).
-const RESULT_HEIGHT_RATIO: f32 = 0.34;
+/// Part de la hauteur disponible occupée par la zone Résultat au premier affichage.
+const DEFAULT_RESULT_RATIO: f32 = 0.34;
+/// Bornes de cette part : en deçà le résultat devient illisible, au-delà les paramètres disparaissent.
+const MIN_RESULT_RATIO: f32 = 0.15;
+const MAX_RESULT_RATIO: f32 = 0.75;
+/// Hauteur de la poignée de redimensionnement entre les deux zones.
+const RESULT_HANDLE: f32 = 8.0;
 
 fn main() -> eframe::Result<()> {
     let (config, warning) = config::load();
@@ -116,6 +121,8 @@ struct MuleApp {
     copied_at: Option<Instant>,
     paste_requested: bool,
     icon: Option<egui::TextureHandle>,
+    /// Part de la hauteur disponible occupée par la zone Résultat (0,15 à 0,75).
+    result_ratio: f32,
 }
 
 impl MuleApp {
@@ -153,6 +160,7 @@ impl MuleApp {
             copied_at: None,
             paste_requested: false,
             icon: None,
+            result_ratio: DEFAULT_RESULT_RATIO,
         };
 
         // Le mode JAR mémorisé est vérifié dès le lancement : l'utilisateur retrouve un état à jour sans
@@ -847,35 +855,64 @@ impl eframe::App for MuleApp {
         // s'appliquer dès la frame courante, sans attendre la suivante.
         let palette = appearance::palette(self.theme);
 
-        // Le résultat prend environ un tiers de la fenêtre dès le départ : c'est la zone qu'on lit, elle
-        // ne doit pas être réduite à trois lignes sous un grand vide. La poignée reste redimensionnable.
-        let result_height = (ctx.screen_rect().height() * RESULT_HEIGHT_RATIO).clamp(150.0, 460.0);
-
-        egui::TopBottomPanel::bottom("resultat")
-            .resizable(true)
-            .default_height(result_height)
-            .min_height(96.0)
-            .show(ctx, |ui| self.result_panel(ui, &palette));
-
         egui::CentralPanel::default().show(ctx, |ui| {
             if let Some(warning) = &self.config_warning {
                 ui.colored_label(palette.warn, warning);
             }
 
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    appearance::section(ui, &palette, "MOTEUR", |ui| {
-                        self.engine_section(ui, &palette)
-                    });
-                    appearance::section(ui, &palette, "CHIFFREMENT", |ui| {
-                        self.cipher_section(ui, &palette)
-                    });
-                    appearance::section(ui, &palette, "ENTRÉE", |ui| self.input_section(ui));
+            // Partage explicite de la hauteur : les paramètres d'un côté, le résultat de l'autre, une
+            // poignée entre les deux. La hauteur du résultat ne dépend JAMAIS de son propre contenu —
+            // c'est ce qui faisait dériver le panneau à chaque frame avec un panneau egui auto-dimensionné.
+            let area = ui.max_rect();
+            let total = area.height();
+            let result_height =
+                (total * self.result_ratio).clamp(120.0, (total - 260.0).max(120.0));
+            let params_height = (total - result_height - RESULT_HANDLE).max(0.0);
 
-                    self.action_row(ui, &palette);
-                    ui.add_space(10.0);
-                });
+            ui.allocate_ui_with_layout(
+                egui::vec2(area.width(), params_height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            appearance::section(ui, &palette, "MOTEUR", |ui| {
+                                self.engine_section(ui, &palette)
+                            });
+                            appearance::section(ui, &palette, "CHIFFREMENT", |ui| {
+                                self.cipher_section(ui, &palette)
+                            });
+                            appearance::section(ui, &palette, "ENTRÉE", |ui| {
+                                self.input_section(ui)
+                            });
+
+                            self.action_row(ui, &palette);
+                            ui.add_space(10.0);
+                        });
+                },
+            );
+
+            let (handle, response) = ui
+                .allocate_exact_size(egui::vec2(area.width(), RESULT_HANDLE), egui::Sense::drag());
+            let response = response.on_hover_cursor(egui::CursorIcon::ResizeVertical);
+            ui.painter().hline(
+                handle.x_range(),
+                handle.center().y,
+                egui::Stroke::new(1.0, palette.border),
+            );
+
+            if response.dragged() {
+                if let Some(pointer) = ui.ctx().pointer_interact_pos() {
+                    let ratio = (area.bottom() - pointer.y) / total.max(1.0);
+                    self.result_ratio = ratio.clamp(MIN_RESULT_RATIO, MAX_RESULT_RATIO);
+                }
+            }
+
+            ui.allocate_ui_with_layout(
+                egui::vec2(area.width(), result_height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| self.result_panel(ui, &palette),
+            );
         });
     }
 }
