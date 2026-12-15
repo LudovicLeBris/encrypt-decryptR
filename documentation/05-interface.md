@@ -15,6 +15,8 @@ Une seule colonne, quatre blocs titrés, de haut en bas :
 | **ENTRÉE** | zone de saisie, boutons Coller / Effacer, bouton d'action |
 | **Résultat** (panneau bas) | zone de résultat extensible, boutons Copier / Effacer, compteur de caractères |
 
+![Mode JAR déplié](captures/interface-jar.png)
+
 Les titres de blocs sont en majuscules, couleur d'accent — y compris celui du panneau « RÉSULTAT », qui
 suit le même format que les autres. Le panneau « Résultat » est redimensionnable en tirant sa bordure
 supérieure. La zone de saisie et les
