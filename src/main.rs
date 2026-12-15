@@ -26,6 +26,8 @@ const MIN_SIZE: [f32; 2] = [600.0, 560.0];
 const GEOMETRY_SAVE_INTERVAL: Duration = Duration::from_secs(3);
 /// Durée pendant laquelle le bouton de copie affiche « Copié ».
 const COPY_FEEDBACK: Duration = Duration::from_millis(1500);
+/// Part de la hauteur de fenêtre occupée par le panneau Résultat (redimensionnable ensuite à la souris).
+const RESULT_HEIGHT_RATIO: f32 = 0.34;
 
 fn main() -> eframe::Result<()> {
     let (config, warning) = config::load();
@@ -845,9 +847,13 @@ impl eframe::App for MuleApp {
         // s'appliquer dès la frame courante, sans attendre la suivante.
         let palette = appearance::palette(self.theme);
 
+        // Le résultat prend environ un tiers de la fenêtre dès le départ : c'est la zone qu'on lit, elle
+        // ne doit pas être réduite à trois lignes sous un grand vide. La poignée reste redimensionnable.
+        let result_height = (ctx.screen_rect().height() * RESULT_HEIGHT_RATIO).clamp(150.0, 460.0);
+
         egui::TopBottomPanel::bottom("resultat")
             .resizable(true)
-            .default_height(180.0)
+            .default_height(result_height)
             .min_height(96.0)
             .show(ctx, |ui| self.result_panel(ui, &palette));
 

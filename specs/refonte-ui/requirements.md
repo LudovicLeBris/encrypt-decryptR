@@ -111,8 +111,9 @@ ne pas la redimensionner à chaque lancement.*
   lancement suivant.
 - **CA-6.2** Une taille mémorisée aberrante (négative, nulle, hors de tout écran) est ignorée au profit de
   la taille par défaut ; l'application démarre toujours normalement.
-- **CA-6.3** Le champ « Résultat » occupe la hauteur restante de la fenêtre et se redimensionne avec elle,
-  avec une hauteur minimale de trois lignes.
+- **CA-6.3** Le panneau « RÉSULTAT » occupe par défaut environ un tiers de la hauteur de fenêtre (part
+  fixe, bornée entre 150 et 460 points), sa poignée supérieure reste redimensionnable à la souris, et la
+  zone de texte ne descend jamais sous trois lignes.
 - **CA-6.5** La taille est mémorisée même quand la position ne l'est pas (compositeur Wayland) : la fenêtre
   rouvre à la bonne taille, placée par le système.
 - **CA-6.6** La taille mémorisée est indépendante du facteur de zoom : un zoom à 130 % ne fait pas
