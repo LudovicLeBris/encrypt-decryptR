@@ -96,7 +96,8 @@ et un rappel s'affiche.
 ## 7. Tests
 
 - `cargo test` : 24 tests unitaires (configuration, construction des arguments, normalisation des sorties,
-  classification des erreurs, non-régression du moteur interne).
+  classification des erreurs, non-régression du moteur interne). Ils tournent aussi en CI, dans le job
+  `test` du workflow `build`, avant toute compilation de livrable.
 - Recette contre le JAR réel, activée par deux variables d'environnement :
 
 ```bash

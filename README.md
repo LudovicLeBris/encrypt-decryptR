@@ -70,6 +70,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test             # tests unitaires ; les tests du mode JAR se désactivent sans JVM
 ```
 
+Les tests unitaires tournent aussi dans la CI (job `test` du workflow `build`), avant toute compilation de
+livrable.
+
 Recette du mode JAR contre le fichier réel :
 
 ```bash
