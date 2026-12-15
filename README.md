@@ -11,9 +11,9 @@ JVM locale pour recouper les valeurs avec le runtime de référence.
 
 ## Aperçu
 
-| Chiffrement | Déchiffrement |
+| Thème sombre | Thème clair |
 |---|---|
-| ![Fenêtre du chiffrement](documentation/captures/chiffrement.png) | ![Fenêtre du déchiffrement](documentation/captures/dechiffrement.png) |
+| ![Interface en thème sombre](documentation/captures/interface-sombre.png) | ![Interface en thème clair](documentation/captures/interface-clair.png) |
 
 ## Télécharger
 

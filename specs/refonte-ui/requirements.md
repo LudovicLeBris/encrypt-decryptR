@@ -187,6 +187,9 @@ sans icône.
   avec `StartupWMClass` identique à l'identité déclarée, afin que la fenêtre soit rattachée à l'entrée.
 - **CA-10.4** Si l'image embarquée ne se décode pas, l'application démarre normalement avec l'icône par
   défaut du système : aucune erreur bloquante.
+- **CA-10.6** Le titre de la fenêtre système, le titre affiché dans l'application et le nom déclaré au
+  gestionnaire de fenêtres sont identiques : `encrypt-decryptR`. Le logo (même image que l'icône) est
+  affiché à gauche du titre dans la barre supérieure.
 - **CA-10.5** L'icône applicative du bundle macOS (`.icns`/`CFBundleIconFile`) et la ressource d'exécutable
   Windows restent **hors périmètre** de cette itération : elles exigent une fabrication d'icônes par
   plateforme dans la chaîne de build.

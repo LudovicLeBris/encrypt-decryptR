@@ -9,7 +9,7 @@ Une seule colonne, quatre blocs titrés, de haut en bas :
 
 | Bloc | Contenu |
 |---|---|
-| **Barre supérieure** | titre, contrôles de zoom, bascule de thème |
+| **Barre supérieure** | logo, nom de l'application, contrôles de zoom, bascule de thème |
 | **MOTEUR** | choix Interne / JAR MuleSoft, pastille d'état, détails du JAR repliés |
 | **CHIFFREMENT** | opération, algorithme, mode, options, clé avec indicateur de validité |
 | **ENTRÉE** | zone de saisie, boutons Coller / Effacer, bouton d'action |
@@ -100,6 +100,8 @@ caractères visibles. L'indicateur est **informatif** : il ne désactive jamais 
 
 ## 8. Identité et icône
 
+- Le titre de la fenêtre, le bandeau de l'application et le sélecteur de tâches portent tous le nom
+  `encrypt-decryptR`, accompagné du logo dans la barre supérieure.
 - La fenêtre déclare l'identité `encrypt-decryptR` (`WM_CLASS` sous X11, `app_id` sous Wayland) : le
   sélecteur de tâches affiche ce nom, et non plus « inconnu ».
 - L'icône (`assets/icon.png`, 512 × 512) est **embarquée dans le binaire** : elle est disponible depuis les

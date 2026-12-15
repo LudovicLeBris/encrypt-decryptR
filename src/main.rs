@@ -59,12 +59,14 @@ fn main() -> eframe::Result<()> {
     let zoom = config.zoom;
 
     eframe::run_native(
-        "MuleSoft Secure Properties",
+        "encrypt-decryptR",
         options,
         Box::new(move |cc| {
             appearance::install(&cc.egui_ctx, theme);
             cc.egui_ctx.set_zoom_factor(zoom);
-            Ok(Box::new(MuleApp::new(config, warning)))
+            let mut app = MuleApp::new(config, warning);
+            app.icon = appearance::icon_texture(&cc.egui_ctx);
+            Ok(Box::new(app))
         }),
     )
 }
@@ -111,6 +113,7 @@ struct MuleApp {
     jar_details_open: bool,
     copied_at: Option<Instant>,
     paste_requested: bool,
+    icon: Option<egui::TextureHandle>,
 }
 
 impl MuleApp {
@@ -147,6 +150,7 @@ impl MuleApp {
             jar_details_open: true,
             copied_at: None,
             paste_requested: false,
+            icon: None,
         };
 
         // Le mode JAR mémorisé est vérifié dès le lancement : l'utilisateur retrouve un état à jour sans
@@ -373,7 +377,17 @@ impl MuleApp {
         egui::TopBottomPanel::top("barre_superieure").show(ctx, |ui| {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                ui.heading("MuleSoft Secure Properties");
+                if let Some(icon) = &self.icon {
+                    ui.add(
+                        egui::Image::new(icon)
+                            .fit_to_exact_size(egui::vec2(24.0, 24.0))
+                            .rounding(6.0)
+                            .sense(egui::Sense::hover()),
+                    )
+                    .on_hover_text("encrypt-decryptR — secure properties MuleSoft");
+                }
+                ui.heading("encrypt-decryptR")
+                    .on_hover_text("Chiffrement des secure properties MuleSoft");
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let next = self.theme.toggled();
@@ -611,7 +625,9 @@ impl MuleApp {
 
                 ui.label("Clé");
                 ui.horizontal(|ui| {
-                    let width = (ui.available_width() - 150.0).max(120.0);
+                    // Bouton « Afficher » (~80 px) + pastille d'état (~140 px) : on leur réserve la place,
+                    // sinon la ligne dépasse la largeur du bloc et rogne le bord droit de la fenêtre.
+                    let width = (ui.available_width() - 230.0).max(120.0);
                     ui.add(
                         egui::TextEdit::singleline(&mut self.key)
                             .password(!self.show_key)
@@ -641,11 +657,6 @@ impl MuleApp {
 
     fn input_section(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(match self.operation {
-                Operation::Encrypt => "Texte en clair",
-                Operation::Decrypt => "Valeur chiffrée (avec ou sans ![...])",
-            });
-
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
                     .add_enabled(!self.input.is_empty(), egui::Button::new("Effacer"))
@@ -660,6 +671,15 @@ impl MuleApp {
                 {
                     self.paste_requested = true;
                 }
+                // Posé après les boutons dans un layout droite→gauche : il occupe la place restante à
+                // gauche et se tronque au lieu de pousser les boutons hors du cadre.
+                ui.add(
+                    egui::Label::new(match self.operation {
+                        Operation::Encrypt => "Texte en clair",
+                        Operation::Decrypt => "Valeur chiffrée (avec ou sans ![...])",
+                    })
+                    .truncate(),
+                );
             });
         });
 

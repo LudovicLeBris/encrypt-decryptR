@@ -23,6 +23,16 @@ pub fn window_icon() -> Option<egui::IconData> {
     })
 }
 
+/// Même icône, chargée comme texture egui pour être affichée dans la barre supérieure.
+pub fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
+    let icon = window_icon()?;
+    let image = egui::ColorImage::from_rgba_unmultiplied(
+        [icon.width as usize, icon.height as usize],
+        &icon.rgba,
+    );
+    Some(ctx.load_texture("icone_application", image, egui::TextureOptions::LINEAR))
+}
+
 /// Validité d'une clé AES, à but **informatif** : elle ne conditionne jamais le lancement d'une opération.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyStatus {
