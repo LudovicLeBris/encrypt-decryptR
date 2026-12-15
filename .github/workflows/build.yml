@@ -23,9 +23,42 @@ env:
   BIN: encrypt-decryptR
 
 jobs:
+  # ------------------------------------------------------------------ tests
+  # Exécute la suite avant toute compilation de livrable : un test rouge ne doit pas
+  # produire de binaire, encore moins de release. Aucune JVM sur les runners : les tests
+  # du mode JAR s'annoncent SKIP (voir src/integration_tests.rs), les 24 autres tournent.
+  test:
+    name: tests
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      # Mêmes en-têtes que la compilation Linux : eframe/winit en exigent pour se lier.
+      - name: Dépendances système
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev \
+            libxcursor-dev libxrandr-dev libxi-dev libegl1-mesa-dev
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-tests-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-tests-cargo-
+
+      - name: Tests
+        run: cargo test --locked -- --nocapture
+
   # ------------------------------------------------------------------ macOS
   build:
     name: build (macos ${{ matrix.arch }})
+    needs: test
     strategy:
       fail-fast: false
       matrix:
@@ -150,6 +183,7 @@ jobs:
   # ------------------------------------------------------------------ Linux
   linux:
     name: build (linux x86_64)
+    needs: test
     # Runner Ubuntu le plus ancien raisonnable : construire sur le plus récent lierait une
     # glibc trop jeune pour les distributions en retard. `env` n'est pas autorisé dans
     # `runs-on`, la valeur est donc écrite ici.
@@ -207,6 +241,7 @@ jobs:
   # ------------------------------------------------------------------ Windows
   windows:
     name: build (windows x86_64)
+    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4

@@ -22,12 +22,19 @@ un Mac allumé en permanence. Pour un binaire compilé quelques fois par an, Git
 Forgejo (source de vérité)
    └── push mirror ──> github.com/LudovicLeBris/encrypt-decryptR (public)
                           └── .github/workflows/build.yml
+                                ├── test    : ubuntu-22.04 → cargo test (aucun livrable sans tests verts)
                                 ├── build   : aarch64 (macos-latest) + x86_64 (macos-15-intel)
                                 ├── bundle  : lipo → Encrypt-decryptR.app universel → signature ad-hoc → zip
                                 ├── linux   : ubuntu-22.04 → tar.gz
                                 ├── windows : windows-latest → zip
                                 └── release : SHA256SUMS + release GitHub (tags v*)
 ```
+
+Le job `test` précède les trois compilations (`needs: test`) : un test rouge arrête la chaîne avant
+qu'aucun binaire ne soit produit. Les runners n'ont ni JVM ni JAR MuleSoft, donc les tests d'intégration du
+mode JAR s'annoncent `SKIP` (voir `src/integration_tests.rs`) ; les tests unitaires, eux, s'exécutent
+toujours. La recette croisée contre le JAR réel reste une commande locale documentée dans
+`04-moteur-jar.md`.
 
 Le workflow s'appelle **`build`** (`build.yml`). Il a remplacé `build-macos.yml` le 2026-12-12, quand
 Windows et Linux ont été ajoutés.
