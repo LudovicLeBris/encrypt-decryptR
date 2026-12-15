@@ -1,5 +1,22 @@
 Outil graphique de chiffrement / déchiffrement des **secure properties MuleSoft** — remplace le JAR
-officiel `secure-properties-tool-j17.jar`, sans JVM.
+officiel `secure-properties-tool-j17.jar`, avec un moteur interne qui ne demande aucune JVM et un mode
+optionnel qui délègue le calcul au JAR officiel.
+
+### Nouveautés de la 0.2.0
+
+- **Second moteur : JAR MuleSoft.** L'outil peut exécuter le `secure-properties-tool.jar` officiel par une
+  JVM locale, pour produire des valeurs garanties conformes au runtime d'un projet. Le choix se fait en
+  haut de la fenêtre ; le chemin du JAR et le moteur retenu sont mémorisés d'un lancement à l'autre.
+- **Vérification explicite.** Un bouton « Vérifier » détecte Java, lit sa version et contrôle que le
+  fichier choisi est bien le JAR MuleSoft. Un mauvais fichier (archive renommée, autre version) est
+  refusé avec un message clair, et aucune opération n'est possible avant vérification.
+- **Erreurs distinctes** : Java absent, JAR introuvable, JAR invalide, refus du JAR, sortie vide, ou JVM
+  bloquée (interruption après 15 s).
+- **Équivalence vérifiée** : les trois vecteurs de référence de l'itération 1 sortent identiques au moteur
+  interne, ainsi que le round-trip avec et sans IV aléatoire.
+
+Prérequis du mode JAR : Java installé et présent dans le `PATH` (Java 17 recommandé ; le JAR historique
+démarre dès Java 8). Le moteur interne reste le défaut et ne demande rien.
 
 ### Contenu de cette version
 
@@ -35,7 +52,8 @@ certutil -hashfile <archive> SHA256   # Windows
 
 AES-128/192/256 en mode CBC, IV dérivé de la clé (comportement par défaut de Mule) ou IV aléatoire
 (`--use-random-iv`). Les valeurs produites sont déchiffrables par Mule et inversement. Détail du
-comportement et limites connues : `documentation/02-specifications-iteration-1.md` du dépôt.
+comportement et limites connues : `documentation/02-specifications-iteration-1.md` et
+`documentation/04-moteur-jar.md` du dépôt.
 
 Les trois binaires sont compilés par GitHub Actions sur des runners natifs, à partir du code source
 poussé sur ce dépôt.
