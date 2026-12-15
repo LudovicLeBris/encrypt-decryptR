@@ -292,26 +292,44 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          path: assets
+          # Attention : ne PAS nommer ce dossier `assets`. Le dépôt possède déjà un dossier
+          # `assets/` (icône), recréé par le checkout ; y déposer les artefacts mélange
+          # icon.png aux trois archives et fait échouer le contrôle ci-dessous.
+          path: release-files
           # Uniquement les artefacts destinés à la release. Sans ce filtre, les binaires
-          # par architecture (bin-aarch64 / bin-x86_64) atterrissent aussi dans assets/
+          # par architecture (bin-aarch64 / bin-x86_64) atterrissent aussi dans le dossier
           # et `sha256sum *` les inscrit dans SHA256SUMS alors qu'ils ne sont pas publiés.
           pattern: release-*
           merge-multiple: true
 
       - name: Empreintes SHA-256
-        working-directory: assets
+        working-directory: release-files
         run: |
           set -euo pipefail
           ls -l
-          if [ "$(ls | wc -l)" -ne 3 ]; then
-            echo "::error::attendu 3 archives, trouvé $(ls | wc -l) fichier(s) — voir le filtre pattern du download-artifact"
+          # Contrôle par nom plutôt que par nombre : un fichier inattendu (icône du dépôt,
+          # artefact intermédiaire) doit être signalé, sans faire échouer une release saine.
+          for archive in \
+            encrypt-decryptR-macos-universal.zip \
+            encrypt-decryptR-linux-x86_64.tar.gz \
+            encrypt-decryptR-windows-x86_64.zip
+          do
+            if [ ! -f "$archive" ]; then
+              echo "::error::archive manquante : $archive"
+              exit 1
+            fi
+          done
+          if [ "$(find . -maxdepth 1 -type f | wc -l)" -ne 3 ]; then
+            echo "::error::fichiers inattendus dans release-files/ : $(ls -A)"
             exit 1
           fi
-          sha256sum * | tee SHA256SUMS
+          sha256sum \
+            encrypt-decryptR-macos-universal.zip \
+            encrypt-decryptR-linux-x86_64.tar.gz \
+            encrypt-decryptR-windows-x86_64.zip | tee SHA256SUMS
 
       - name: Publier la release
-        working-directory: assets
+        working-directory: release-files
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
