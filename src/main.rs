@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod appearance;
 mod config;
 mod crypto;
 mod engine;
@@ -8,28 +9,53 @@ mod jar;
 #[cfg(test)]
 mod integration_tests;
 
-use config::{Config, EngineKind};
+use appearance::{KeyStatus, Palette};
+use config::{AppTheme, Config, EngineKind, WindowGeometry};
 use crypto::{Algorithm, CipherMode, Operation};
-use eframe::egui;
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use egui_file_dialog::FileDialog;
 use engine::{Engine, Request};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const DEFAULT_SIZE: [f32; 2] = [720.0, 680.0];
+const MIN_SIZE: [f32; 2] = [560.0, 520.0];
+/// Durée pendant laquelle le bouton de copie affiche « Copié ».
+const COPY_FEEDBACK: Duration = Duration::from_millis(1500);
 
 fn main() -> eframe::Result<()> {
+    let (config, warning) = config::load();
+
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_inner_size(
+            config
+                .window
+                .map(|g| [g.width, g.height])
+                .unwrap_or(DEFAULT_SIZE),
+        )
+        .with_min_inner_size(MIN_SIZE);
+    if let Some(geometry) = config.window {
+        viewport = viewport.with_position([geometry.x, geometry.y]);
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_inner_size([560.0, 640.0])
-            .with_min_inner_size([460.0, 540.0]),
+        viewport,
         ..Default::default()
     };
+
+    let theme = config.theme;
+    let zoom = config.zoom;
 
     eframe::run_native(
         "MuleSoft Secure Properties",
         options,
-        Box::new(|_cc| Ok(Box::<MuleApp>::default())),
+        Box::new(move |cc| {
+            appearance::install(&cc.egui_ctx, theme);
+            cc.egui_ctx.set_zoom_factor(zoom);
+            Ok(Box::new(MuleApp::new(config, warning)))
+        }),
     )
 }
 
@@ -65,11 +91,18 @@ struct MuleApp {
     verification_job: Option<VerificationJob>,
     config_warning: Option<String>,
     dialog: FileDialog,
+
+    theme: AppTheme,
+    zoom: f32,
+    /// Dernière géométrie observée : mémorisée en continu, écrite seulement à la demande de fermeture.
+    geometry: Option<WindowGeometry>,
+    geometry_saved: bool,
+    copied_at: Option<Instant>,
+    paste_requested: bool,
 }
 
-impl Default for MuleApp {
-    fn default() -> Self {
-        let (config, warning) = config::load();
+impl MuleApp {
+    fn new(config: Config, warning: Option<String>) -> Self {
         let engine = Engine {
             kind: config.engine,
             jar_path: config.jar_path.clone(),
@@ -94,6 +127,12 @@ impl Default for MuleApp {
             verification_job: None,
             config_warning: warning,
             dialog: build_dialog(config.jar_path.as_deref()),
+            theme: config.theme,
+            zoom: config.zoom,
+            geometry: config.window,
+            geometry_saved: false,
+            copied_at: None,
+            paste_requested: false,
         };
 
         // Le mode JAR mémorisé est vérifié dès le lancement : l'utilisateur retrouve un état à jour sans
@@ -106,41 +145,26 @@ impl Default for MuleApp {
 
         app
     }
-}
 
-fn build_dialog(jar_path: Option<&Path>) -> FileDialog {
-    let mut dialog = FileDialog::new()
-        .title("Choisir secure-properties-tool.jar")
-        .add_file_filter(
-            "Fichiers JAR",
-            Arc::new(|path: &Path| {
-                path.extension()
-                    .map(|ext| ext.eq_ignore_ascii_case("jar"))
-                    .unwrap_or(false)
-            }),
-        )
-        .default_file_filter("Fichiers JAR");
-
-    if let Some(parent) = jar_path.and_then(|path| path.parent()) {
-        if parent.is_dir() {
-            dialog = dialog.initial_directory(parent.to_path_buf());
-        }
-    }
-
-    dialog
-}
-
-impl MuleApp {
     fn busy(&self) -> bool {
         self.operation_job.is_some() || self.verification_job.is_some()
     }
 
-    /// Réglages persistés : moteur choisi et chemin du JAR, rien d'autre.
+    /// L'opération peut-elle démarrer maintenant ?
+    fn can_run(&self) -> bool {
+        let jar_ready = self.engine.kind == EngineKind::Native || self.verified;
+        !self.busy() && jar_ready
+    }
+
+    /// Réglages persistés : moteur, chemin du JAR, thème, zoom et géométrie de fenêtre.
     fn persist(&mut self) {
         let config = Config {
-            version: 1,
+            version: config::CONFIG_VERSION,
             engine: self.engine.kind,
             jar_path: self.engine.jar_path.clone(),
+            theme: self.theme,
+            zoom: self.zoom,
+            window: self.geometry,
         };
         if let Err(err) = config::save(&config) {
             self.config_warning = Some(err);
@@ -196,6 +220,14 @@ impl MuleApp {
         });
     }
 
+    fn copy_output(&mut self, ctx: &egui::Context) {
+        if self.output.is_empty() {
+            return;
+        }
+        ctx.copy_text(self.output.clone());
+        self.copied_at = Some(Instant::now());
+    }
+
     fn poll_jobs(&mut self, ctx: &egui::Context) {
         if let Some(job) = self.operation_job.take() {
             match job.rx.try_recv() {
@@ -245,13 +277,159 @@ impl MuleApp {
         }
     }
 
-    fn engine_selector(&mut self, ui: &mut egui::Ui) {
+    /// Le zoom peut être changé par les boutons comme par les raccourcis d'egui : les deux passent par
+    /// `ctx.zoom_factor`, et c'est cette valeur unique qui est mémorisée.
+    fn sync_zoom(&mut self, ctx: &egui::Context) {
+        let factor = ctx.zoom_factor();
+        if (factor - self.zoom).abs() > 0.001 {
+            self.zoom = config::sanitize_zoom(factor);
+            self.persist();
+        }
+    }
+
+    /// Relevé de la géométrie à chaque frame ; l'écriture disque n'a lieu qu'à la fermeture.
+    fn track_geometry(&mut self, ctx: &egui::Context) {
+        let (inner, outer) = ctx.input(|i| {
+            let viewport = i.viewport();
+            (viewport.inner_rect, viewport.outer_rect)
+        });
+
+        if let (Some(inner), Some(outer)) = (inner, outer) {
+            let geometry = WindowGeometry {
+                width: inner.width(),
+                height: inner.height(),
+                x: outer.min.x,
+                y: outer.min.y,
+            };
+            if config::sanitize_geometry(Some(geometry)).is_some() {
+                self.geometry = Some(geometry);
+            }
+        }
+    }
+
+    /// Raccourcis consommés **avant** le dessin des champs de saisie : la combinaison ne doit pas insérer
+    /// de saut de ligne dans la zone d'entrée.
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        let run = ctx.input_mut(|i| {
+            i.consume_shortcut(&KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter))
+        });
+        let copy = ctx.input_mut(|i| {
+            i.consume_shortcut(&KeyboardShortcut::new(
+                Modifiers::COMMAND | Modifiers::SHIFT,
+                Key::C,
+            ))
+        });
+
+        if run && self.can_run() {
+            self.start_operation();
+        }
+        if copy {
+            self.copy_output(ctx);
+        }
+    }
+
+    /// Barre supérieure : titre, zoom à trois contrôles, bascule de thème.
+    fn top_bar(&mut self, ctx: &egui::Context) {
+        egui::TopBottomPanel::top("barre_superieure").show(ctx, |ui| {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.heading("MuleSoft Secure Properties");
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let next = self.theme.toggled();
+                    let hover = format!("Passer en thème {}", next.label().to_lowercase());
+                    if ui
+                        .button(format!("Thème : {}", self.theme.label().to_lowercase()))
+                        .on_hover_text(hover)
+                        .clicked()
+                    {
+                        self.theme = next;
+                        appearance::apply(ctx, self.theme);
+                        self.persist();
+                    }
+
+                    ui.separator();
+
+                    let factor = ctx.zoom_factor();
+                    let can_zoom_in = factor < config::MAX_ZOOM - 0.001;
+                    let can_zoom_out = factor > config::MIN_ZOOM + 0.001;
+
+                    if ui
+                        .add_enabled(can_zoom_in, egui::Button::new("+"))
+                        .on_hover_text("Agrandir l'interface (Ctrl +)")
+                        .clicked()
+                    {
+                        egui::gui_zoom::zoom_in(ctx);
+                    }
+                    if ui
+                        .button(appearance::zoom_label(factor))
+                        .on_hover_text("Revenir à 100 % (Ctrl 0)")
+                        .clicked()
+                    {
+                        ctx.set_zoom_factor(1.0);
+                    }
+                    if ui
+                        .add_enabled(can_zoom_out, egui::Button::new("−"))
+                        .on_hover_text("Réduire l'interface (Ctrl −)")
+                        .clicked()
+                    {
+                        egui::gui_zoom::zoom_out(ctx);
+                    }
+                });
+            });
+            ui.add_space(4.0);
+        });
+    }
+
+    fn engine_badge(&self, palette: &Palette) -> (egui::Color32, String, String) {
+        match self.engine.kind {
+            EngineKind::Native => (
+                palette.muted,
+                "Moteur interne".to_string(),
+                "Aucune dépendance externe : calcul embarqué.".to_string(),
+            ),
+            EngineKind::Jar => {
+                if self.verification_job.is_some() {
+                    (
+                        palette.warn,
+                        "Vérification…".to_string(),
+                        "La JVM et le JAR sont en cours de contrôle.".to_string(),
+                    )
+                } else {
+                    match &self.verification {
+                        Some(Ok(message)) => {
+                            (palette.ok, "JAR vérifié".to_string(), message.clone())
+                        }
+                        Some(Err(message)) => {
+                            (palette.error, "JAR en échec".to_string(), message.clone())
+                        }
+                        None if self.engine.jar_path.is_none() => (
+                            palette.error,
+                            "JAR non choisi".to_string(),
+                            "Sélectionnez le secure-properties-tool.jar officiel.".to_string(),
+                        ),
+                        None => (
+                            palette.warn,
+                            "JAR non vérifié".to_string(),
+                            "Lancez « Vérifier » avant de calculer.".to_string(),
+                        ),
+                    }
+                }
+            }
+        }
+    }
+
+    fn engine_section(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let before = self.engine.kind;
 
         ui.horizontal(|ui| {
-            ui.label("Moteur :");
             ui.radio_value(&mut self.engine.kind, EngineKind::Native, "Interne");
             ui.radio_value(&mut self.engine.kind, EngineKind::Jar, "JAR MuleSoft");
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let (color, text, tooltip) = self.engine_badge(palette);
+                appearance::pill(ui, color, &text, Some(&tooltip));
+            });
         });
 
         if self.engine.kind != before {
@@ -268,9 +446,13 @@ impl MuleApp {
                 self.start_verification();
             }
         }
+
+        if self.engine.kind == EngineKind::Jar {
+            self.jar_details(ui, palette);
+        }
     }
 
-    fn jar_block(&mut self, ui: &mut egui::Ui) {
+    fn jar_details(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         ui.add_space(6.0);
 
         let mut shown = match &self.engine.jar_path {
@@ -280,8 +462,7 @@ impl MuleApp {
         };
 
         ui.horizontal(|ui| {
-            ui.label("JAR :");
-            let width = (ui.available_width() - 150.0).max(120.0);
+            let width = (ui.available_width() - 210.0).max(120.0);
             ui.add_enabled(
                 false,
                 egui::TextEdit::singleline(&mut shown)
@@ -294,9 +475,6 @@ impl MuleApp {
             {
                 self.dialog.select_file();
             }
-        });
-
-        ui.horizontal(|ui| {
             if ui
                 .add_enabled(
                     !self.busy() && self.engine.jar_path.is_some(),
@@ -306,186 +484,326 @@ impl MuleApp {
             {
                 self.start_verification();
             }
-
-            match &self.verification {
-                Some(Ok(message)) => {
-                    ui.colored_label(egui::Color32::from_rgb(60, 160, 90), message);
-                }
-                Some(Err(message)) => {
-                    ui.colored_label(egui::Color32::from_rgb(220, 60, 60), message);
-                }
-                None if self.verification_job.is_some() => {
-                    ui.label("Vérification en cours…");
-                }
-                None => {}
-            }
         });
 
-        egui::CollapsingHeader::new("Prérequis du mode JAR")
+        egui::CollapsingHeader::new("Détails et prérequis")
             .default_open(!self.verified)
             .show(ui, |ui| {
-                ui.label(
+                if let Some(verification) = &self.verification {
+                    match verification {
+                        Ok(message) => {
+                            ui.colored_label(palette.ok, message);
+                        }
+                        Err(message) => {
+                            ui.colored_label(palette.error, message);
+                        }
+                    }
+                    ui.add_space(4.0);
+                }
+
+                appearance::muted(
+                    ui,
                     "• Java doit être installé et présent dans le PATH (Java 17 recommandé ; \
                      le JAR historique démarre dès Java 8, la variante -j17 exige Java 17).",
                 );
-                ui.label(
+                appearance::muted(
+                    ui,
                     "• Le fichier doit être le secure-properties-tool.jar officiel de MuleSoft, \
                      pas une archive quelconque.",
                 );
-                ui.label(
+                appearance::muted(
+                    ui,
                     "• L'algorithme et le mode sont transmis au JAR ; il valide lui-même la clé \
                      et ses messages d'erreur sont reproduits tels quels.",
                 );
-                ui.label(
+                appearance::muted(
+                    ui,
                     "• La clé apparaît brièvement dans la liste des processus du système pendant \
                      l'exécution : c'est une limite du JAR, pas de l'outil.",
                 );
             });
     }
+
+    fn cipher_section(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+        egui::Grid::new("parametres")
+            .num_columns(2)
+            .spacing([14.0, 8.0])
+            .show(ui, |ui| {
+                ui.label("Opération");
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.operation, Operation::Encrypt, "Encrypt");
+                    ui.selectable_value(&mut self.operation, Operation::Decrypt, "Decrypt");
+                });
+                ui.end_row();
+
+                ui.label("Algorithme");
+                ui.horizontal(|ui| {
+                    egui::ComboBox::from_id_salt("algo_combo")
+                        .selected_text(format!("{:?}", self.algorithm).to_uppercase())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.algorithm, Algorithm::Aes, "AES");
+                        });
+
+                    ui.add_space(12.0);
+                    ui.label("Mode");
+                    egui::ComboBox::from_id_salt("mode_combo")
+                        .selected_text(format!("{:?}", self.mode).to_uppercase())
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.mode, CipherMode::Cbc, "CBC");
+                        });
+                });
+                ui.end_row();
+
+                ui.label("Options");
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.use_random_iv, "Random IV (--use-random-iv)");
+                    if self.operation == Operation::Encrypt {
+                        ui.checkbox(&mut self.wrap_mule_syntax, "Format Mule ![...]");
+                    }
+                });
+                ui.end_row();
+
+                ui.label("Clé");
+                ui.horizontal(|ui| {
+                    let width = (ui.available_width() - 150.0).max(120.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.key)
+                            .password(!self.show_key)
+                            .desired_width(width)
+                            .hint_text("16, 24 ou 32 caractères pour AES"),
+                    );
+                    let label = if self.show_key { "Masquer" } else { "Afficher" };
+                    if ui
+                        .button(label)
+                        .on_hover_text("Révéler ou masquer la clé")
+                        .clicked()
+                    {
+                        self.show_key = !self.show_key;
+                    }
+
+                    let status = appearance::key_status(&self.key);
+                    let color = match status {
+                        KeyStatus::Empty => palette.muted,
+                        KeyStatus::Valid(_) => palette.ok,
+                        KeyStatus::Invalid(_) => palette.warn,
+                    };
+                    appearance::pill(ui, color, &appearance::key_label(status), None);
+                });
+                ui.end_row();
+            });
+    }
+
+    fn input_section(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(match self.operation {
+                Operation::Encrypt => "Texte en clair",
+                Operation::Decrypt => "Valeur chiffrée (avec ou sans ![...])",
+            });
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(!self.input.is_empty(), egui::Button::new("Effacer"))
+                    .clicked()
+                {
+                    self.input.clear();
+                }
+                if ui
+                    .add_enabled(!self.busy(), egui::Button::new("Coller"))
+                    .on_hover_text("Coller le presse-papier dans le champ")
+                    .clicked()
+                {
+                    self.paste_requested = true;
+                }
+            });
+        });
+
+        let response = ui.add(
+            egui::TextEdit::multiline(&mut self.input)
+                .desired_rows(4)
+                .desired_width(f32::INFINITY)
+                .hint_text(match self.operation {
+                    Operation::Encrypt => "secret",
+                    Operation::Decrypt => "gmhxU9Ir4kk8AGO/NHD3cQ==",
+                }),
+        );
+
+        // egui 0.29 ne lit pas le presse-papier directement : on donne le focus au champ puis on demande
+        // le collage au processus, qui livre un événement `Paste` au champ focalisé.
+        if self.paste_requested {
+            self.paste_requested = false;
+            response.request_focus();
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+        }
+    }
+
+    fn action_row(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+        ui.add_space(10.0);
+
+        let label = if self.operation_job.is_some() {
+            "En cours…"
+        } else {
+            match self.operation {
+                Operation::Encrypt => "Chiffrer",
+                Operation::Decrypt => "Déchiffrer",
+            }
+        };
+
+        let button = egui::Button::new(egui::RichText::new(label).size(15.0))
+            .min_size(egui::vec2(150.0, 34.0));
+        let enabled = self.can_run();
+        let response = ui.add_enabled(enabled, button);
+        let response = if enabled {
+            response.on_hover_text("Raccourci : Ctrl+Entrée")
+        } else {
+            response
+        };
+        if response.clicked() {
+            self.start_operation();
+        }
+
+        if self.engine.kind == EngineKind::Jar && !self.verified && self.verification_job.is_none()
+        {
+            ui.add_space(4.0);
+            appearance::muted(
+                ui,
+                "Vérifiez d'abord la JVM et le JAR pour activer le calcul.",
+            );
+        }
+
+        if let Some(err) = &self.error {
+            ui.add_space(8.0);
+            egui::Frame::none()
+                .fill(palette.surface)
+                .stroke(egui::Stroke::new(1.0, palette.error))
+                .rounding(6.0)
+                .inner_margin(egui::Margin::same(8.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(egui::RichText::new(err).color(palette.error));
+                });
+        }
+    }
+
+    fn result_panel(&mut self, ui: &mut egui::Ui) {
+        let copied = self
+            .copied_at
+            .map(|at| at.elapsed() < COPY_FEEDBACK)
+            .unwrap_or(false);
+
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Résultat").strong());
+            if !self.output.is_empty() {
+                appearance::muted(ui, &format!("{} caractères", self.output.chars().count()));
+            }
+
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(!self.output.is_empty(), egui::Button::new("Effacer"))
+                    .clicked()
+                {
+                    self.output.clear();
+                    self.copied_at = None;
+                }
+                let copy_label = if copied { "Copié" } else { "Copier" };
+                if ui
+                    .add_enabled(!self.output.is_empty(), egui::Button::new(copy_label))
+                    .on_hover_text("Raccourci : Ctrl+Maj+C")
+                    .clicked()
+                {
+                    self.copy_output(ui.ctx());
+                }
+            });
+        });
+
+        let height = (ui.available_height() - 8.0).max(60.0);
+        let width = ui.available_width();
+        ui.add_sized(
+            [width, height],
+            egui::TextEdit::multiline(&mut self.output)
+                .desired_width(f32::INFINITY)
+                .hint_text("Le résultat s'affiche ici."),
+        );
+
+        if copied {
+            ui.ctx().request_repaint_after(Duration::from_millis(200));
+        } else if self.copied_at.is_some() {
+            self.copied_at = None;
+        }
+    }
+}
+
+fn build_dialog(jar_path: Option<&Path>) -> FileDialog {
+    let mut dialog = FileDialog::new()
+        .title("Choisir secure-properties-tool.jar")
+        .add_file_filter(
+            "Fichiers JAR",
+            Arc::new(|path: &Path| {
+                path.extension()
+                    .map(|ext| ext.eq_ignore_ascii_case("jar"))
+                    .unwrap_or(false)
+            }),
+        )
+        .default_file_filter("Fichiers JAR");
+
+    if let Some(parent) = jar_path.and_then(|path| path.parent()) {
+        if parent.is_dir() {
+            dialog = dialog.initial_directory(parent.to_path_buf());
+        }
+    }
+
+    dialog
 }
 
 impl eframe::App for MuleApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_jobs(ctx);
+        self.sync_zoom(ctx);
+        self.handle_shortcuts(ctx);
+        self.track_geometry(ctx);
 
         self.dialog.update(ctx);
         if let Some(path) = self.dialog.take_selected() {
             self.set_jar(path);
         }
 
+        if ctx.input(|i| i.viewport().close_requested()) && !self.geometry_saved {
+            self.geometry_saved = true;
+            self.persist();
+        }
+
+        self.top_bar(ctx);
+
+        // La palette est calculée après la barre : une bascule de thème clique dans `top_bar` et doit
+        // s'appliquer dès la frame courante, sans attendre la suivante.
+        let palette = appearance::palette(self.theme);
+
+        egui::TopBottomPanel::bottom("resultat")
+            .resizable(true)
+            .default_height(180.0)
+            .min_height(96.0)
+            .show(ctx, |ui| self.result_panel(ui));
+
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("MuleSoft Secure Properties Tool");
-            ui.add_space(8.0);
-
             if let Some(warning) = &self.config_warning {
-                ui.colored_label(egui::Color32::from_rgb(200, 150, 40), warning);
-                ui.add_space(4.0);
+                ui.colored_label(palette.warn, warning);
             }
 
-            self.engine_selector(ui);
-            if self.engine.kind == EngineKind::Jar {
-                self.jar_block(ui);
-            }
-
-            ui.separator();
-
-            // Ligne : Opération (Encrypt / Decrypt)
-            ui.horizontal(|ui| {
-                ui.label("Opération :");
-                ui.selectable_value(&mut self.operation, Operation::Encrypt, "Encrypt");
-                ui.selectable_value(&mut self.operation, Operation::Decrypt, "Decrypt");
-            });
-
-            ui.add_space(6.0);
-
-            // Ligne : Algorithme et Mode (extensibles)
-            ui.horizontal(|ui| {
-                ui.label("Algorithme :");
-                egui::ComboBox::from_id_salt("algo_combo")
-                    .selected_text(format!("{:?}", self.algorithm).to_uppercase())
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.algorithm, Algorithm::Aes, "AES");
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    appearance::section(ui, &palette, "MOTEUR", |ui| {
+                        self.engine_section(ui, &palette)
                     });
-
-                ui.add_space(12.0);
-
-                ui.label("Mode :");
-                egui::ComboBox::from_id_salt("mode_combo")
-                    .selected_text(format!("{:?}", self.mode).to_uppercase())
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.mode, CipherMode::Cbc, "CBC");
+                    appearance::section(ui, &palette, "CHIFFREMENT", |ui| {
+                        self.cipher_section(ui, &palette)
                     });
-            });
+                    appearance::section(ui, &palette, "ENTRÉE", |ui| self.input_section(ui));
 
-            ui.add_space(6.0);
-
-            // Options supplémentaires
-            ui.horizontal(|ui| {
-                ui.checkbox(&mut self.use_random_iv, "Random IV (--use-random-iv)");
-                if self.operation == Operation::Encrypt {
-                    ui.checkbox(&mut self.wrap_mule_syntax, "Format Mule ![...]");
-                }
-            });
-
-            ui.separator();
-
-            // Champ Clé avec indicateur de taille
-            ui.horizontal(|ui| {
-                ui.label(format!("Clé ({} octets) :", self.key.len()));
-                ui.checkbox(&mut self.show_key, "Afficher");
-            });
-            ui.add(
-                egui::TextEdit::singleline(&mut self.key)
-                    .password(!self.show_key)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("16, 24 ou 32 caractères pour AES"),
-            );
-
-            ui.add_space(8.0);
-
-            // Champ Entrée
-            ui.label(match self.operation {
-                Operation::Encrypt => "Texte en clair :",
-                Operation::Decrypt => "Valeur chiffrée (avec ou sans ![...]) :",
-            });
-            ui.add(
-                egui::TextEdit::multiline(&mut self.input)
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY),
-            );
-
-            ui.add_space(10.0);
-
-            // Bouton d'action
-            let btn_label = if self.operation_job.is_some() {
-                "En cours…"
-            } else {
-                match self.operation {
-                    Operation::Encrypt => "Chiffrer",
-                    Operation::Decrypt => "Déchiffrer",
-                }
-            };
-            let jar_ready = self.engine.kind == EngineKind::Native || self.verified;
-            let can_run = !self.busy() && jar_ready;
-
-            if ui
-                .add_enabled(can_run, egui::Button::new(btn_label))
-                .clicked()
-            {
-                self.start_operation();
-            }
-
-            if self.engine.kind == EngineKind::Jar
-                && !self.verified
-                && self.verification_job.is_none()
-            {
-                ui.add_space(4.0);
-                ui.colored_label(
-                    egui::Color32::from_rgb(200, 150, 40),
-                    "Vérifiez d'abord la JVM et le JAR pour activer le calcul.",
-                );
-            }
-
-            // Affichage des erreurs éventuelles
-            if let Some(err) = &self.error {
-                ui.add_space(6.0);
-                ui.colored_label(egui::Color32::from_rgb(220, 60, 60), err);
-            }
-
-            ui.add_space(8.0);
-
-            // Champ Résultat + Bouton Copier
-            ui.horizontal(|ui| {
-                ui.label("Résultat :");
-                if !self.output.is_empty() && ui.button("Copier").clicked() {
-                    ctx.copy_text(self.output.clone());
-                }
-            });
-            ui.add(
-                egui::TextEdit::multiline(&mut self.output)
-                    .desired_rows(3)
-                    .desired_width(f32::INFINITY),
-            );
+                    self.action_row(ui, &palette);
+                    ui.add_space(10.0);
+                });
         });
     }
 }

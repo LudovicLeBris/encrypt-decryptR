@@ -1,11 +1,25 @@
 //! Réglages persistants de l'application.
 //!
-//! Le fichier ne contient que le moteur choisi et le chemin du JAR : aucune clé, aucun texte saisi par
-//! l'utilisateur n'y est jamais écrit.
+//! Le fichier ne contient que des préférences d'affichage et le moteur de calcul : aucune clé, aucun texte
+//! saisi par l'utilisateur, aucun résultat n'y est jamais écrit.
 
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+
+/// Version du schéma écrite sur disque.
+pub const CONFIG_VERSION: u32 = 2;
+
+/// Bornes du facteur de zoom de l'interface.
+pub const MIN_ZOOM: f32 = 0.2;
+pub const MAX_ZOOM: f32 = 5.0;
+
+/// Bornes acceptées pour une géométrie de fenêtre mémorisée.
+const MIN_WINDOW_WIDTH: f32 = 560.0;
+const MAX_WINDOW_WIDTH: f32 = 4000.0;
+const MIN_WINDOW_HEIGHT: f32 = 480.0;
+const MAX_WINDOW_HEIGHT: f32 = 4000.0;
+const MAX_ABS_COORD: f32 = 32_000.0;
 
 /// Moteur de calcul utilisé pour chiffrer et déchiffrer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -18,21 +32,105 @@ pub enum EngineKind {
     Jar,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Thème de l'interface. Choix manuel, sans suivi du thème système.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AppTheme {
+    /// Texte clair sur fond sombre : le thème de départ.
+    #[default]
+    Dark,
+    /// Texte sombre sur fond clair.
+    Light,
+}
+
+impl AppTheme {
+    /// Thème vers lequel bascule le bouton de la barre supérieure.
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Dark,
+        }
+    }
+
+    /// Libellé du thème actif.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "Sombre",
+            Self::Light => "Clair",
+        }
+    }
+}
+
+/// Taille et position de la fenêtre, en points egui.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WindowGeometry {
+    pub width: f32,
+    pub height: f32,
+    pub x: f32,
+    pub y: f32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Config {
     pub version: u32,
     pub engine: EngineKind,
     #[serde(default)]
     pub jar_path: Option<PathBuf>,
+    #[serde(default)]
+    pub theme: AppTheme,
+    #[serde(default = "default_zoom")]
+    pub zoom: f32,
+    #[serde(default)]
+    pub window: Option<WindowGeometry>,
+}
+
+fn default_zoom() -> f32 {
+    1.0
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: CONFIG_VERSION,
             engine: EngineKind::Native,
             jar_path: None,
+            theme: AppTheme::Dark,
+            zoom: 1.0,
+            window: None,
         }
+    }
+}
+
+/// Ramène un facteur de zoom dans les bornes utilisables, arrondi au dixième.
+///
+/// Une valeur non finie (JSON contenant `NaN`) retombe sur 100 %.
+pub fn sanitize_zoom(zoom: f32) -> f32 {
+    if !zoom.is_finite() {
+        return 1.0;
+    }
+    let clamped = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+    (clamped * 10.0).round() / 10.0
+}
+
+/// Refuse une géométrie aberrante plutôt que de la corriger en silence.
+///
+/// Une fenêtre hors écran est ramenée par le gestionnaire de fenêtres du système ; on ne devine pas la
+/// topologie des moniteurs et on ne garde donc que les valeurs manifestement utilisables.
+pub fn sanitize_geometry(geometry: Option<WindowGeometry>) -> Option<WindowGeometry> {
+    let geometry = geometry?;
+    let size_ok = geometry.width.is_finite()
+        && geometry.height.is_finite()
+        && (MIN_WINDOW_WIDTH..=MAX_WINDOW_WIDTH).contains(&geometry.width)
+        && (MIN_WINDOW_HEIGHT..=MAX_WINDOW_HEIGHT).contains(&geometry.height);
+    let position_ok = geometry.x.is_finite()
+        && geometry.y.is_finite()
+        && geometry.x.abs() <= MAX_ABS_COORD
+        && geometry.y.abs() <= MAX_ABS_COORD;
+
+    if size_ok && position_ok {
+        Some(geometry)
+    } else {
+        None
     }
 }
 
@@ -71,7 +169,14 @@ pub fn load_from(path: &Path) -> (Config, Option<String>) {
     };
 
     match serde_json::from_str::<Config>(&raw) {
-        Ok(config) if config.version == 1 => (config, None),
+        // Un fichier de version 1 ne contient ni thème, ni zoom, ni géométrie : les valeurs par défaut
+        // prennent le relais, sans perte du moteur ni du chemin du JAR.
+        Ok(mut config) if config.version == 1 || config.version == CONFIG_VERSION => {
+            config.version = CONFIG_VERSION;
+            config.zoom = sanitize_zoom(config.zoom);
+            config.window = sanitize_geometry(config.window);
+            (config, None)
+        }
         Ok(_) => (
             Config::default(),
             Some("Configuration d'une version inconnue : réglages par défaut.".to_string()),
@@ -129,14 +234,26 @@ mod tests {
         dir
     }
 
+    fn geometry(width: f32, height: f32, x: f32, y: f32) -> WindowGeometry {
+        WindowGeometry {
+            width,
+            height,
+            x,
+            y,
+        }
+    }
+
     #[test]
     fn aller_retour_complet() {
         let dir = temp_dir("roundtrip");
         let path = dir.join("config.json");
         let config = Config {
-            version: 1,
             engine: EngineKind::Jar,
             jar_path: Some(PathBuf::from("/outils/secure-properties-tool.jar")),
+            theme: AppTheme::Light,
+            zoom: 1.3,
+            window: Some(geometry(800.0, 700.0, 120.0, 80.0)),
+            ..Config::default()
         };
 
         save_to(&config, &path).unwrap();
@@ -169,6 +286,89 @@ mod tests {
     }
 
     #[test]
+    fn fichier_v1_lu_sans_perte_et_complete() {
+        let dir = temp_dir("v1");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"version":1,"engine":"jar","jar_path":"/tmp/x.jar"}"#,
+        )
+        .unwrap();
+
+        let (config, warning) = load_from(&path);
+
+        assert_eq!(warning, None);
+        assert_eq!(config.engine, EngineKind::Jar);
+        assert_eq!(config.jar_path, Some(PathBuf::from("/tmp/x.jar")));
+        assert_eq!(config.theme, AppTheme::Dark);
+        assert_eq!(config.zoom, 1.0);
+        assert_eq!(config.window, None);
+        assert_eq!(config.version, CONFIG_VERSION);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn version_inconnue_donne_les_defauts() {
+        let dir = temp_dir("v99");
+        let path = dir.join("config.json");
+        std::fs::write(&path, r#"{"version":99,"engine":"jar"}"#).unwrap();
+
+        let (config, warning) = load_from(&path);
+        assert_eq!(config, Config::default());
+        assert!(warning.is_some());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn zoom_assaini_a_la_lecture() {
+        assert_eq!(sanitize_zoom(0.05), MIN_ZOOM);
+        assert_eq!(sanitize_zoom(12.0), MAX_ZOOM);
+        assert_eq!(sanitize_zoom(1.04), 1.0);
+        assert_eq!(sanitize_zoom(f32::NAN), 1.0);
+        assert_eq!(sanitize_zoom(1.34), 1.3);
+    }
+
+    #[test]
+    fn geometrie_aberrante_refusee() {
+        assert_eq!(sanitize_geometry(None), None);
+        assert_eq!(
+            sanitize_geometry(Some(geometry(0.0, 0.0, 10.0, 10.0))),
+            None
+        );
+        assert_eq!(
+            sanitize_geometry(Some(geometry(-10.0, 700.0, 10.0, 10.0))),
+            None
+        );
+        assert_eq!(
+            sanitize_geometry(Some(geometry(300.0, 200.0, 10.0, 10.0))),
+            None
+        );
+        assert_eq!(
+            sanitize_geometry(Some(geometry(720.0, 680.0, f32::NAN, 10.0))),
+            None
+        );
+        assert_eq!(
+            sanitize_geometry(Some(geometry(720.0, 680.0, f32::INFINITY, 10.0))),
+            None
+        );
+        assert_eq!(
+            sanitize_geometry(Some(geometry(720.0, 680.0, 120.0, 80.0))),
+            Some(geometry(720.0, 680.0, 120.0, 80.0))
+        );
+    }
+
+    #[test]
+    fn theme_bascule_et_se_serialise() {
+        assert_eq!(AppTheme::Dark.toggled(), AppTheme::Light);
+        assert_eq!(AppTheme::Light.toggled(), AppTheme::Dark);
+        assert_eq!(AppTheme::default(), AppTheme::Dark);
+        assert_eq!(AppTheme::Dark.label(), "Sombre");
+        let json = serde_json::to_string(&AppTheme::Light).unwrap();
+        assert_eq!(json, "\"light\"");
+        assert_eq!(Config::default().theme, AppTheme::Dark);
+    }
+
+    #[test]
     fn champs_inconnus_ignores_et_aucune_donnee_sensible() {
         let dir = temp_dir("sensible");
         let path = dir.join("config.json");
@@ -187,6 +387,8 @@ mod tests {
         assert!(!written.contains("cle"));
         assert!(!written.contains("interdite"));
         assert!(written.contains("jar_path"));
+        assert!(written.contains("\"theme\""));
+        assert!(written.contains("\"zoom\""));
         std::fs::remove_dir_all(&dir).ok();
     }
 
