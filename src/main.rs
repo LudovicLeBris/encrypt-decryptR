@@ -33,6 +33,8 @@ const MIN_RESULT_RATIO: f32 = 0.15;
 const MAX_RESULT_RATIO: f32 = 0.75;
 /// Hauteur de la poignée de redimensionnement entre les deux zones.
 const RESULT_HANDLE: f32 = 8.0;
+/// Plancher de la zone Résultat : en dessous, elle ne sert plus à rien.
+const MIN_RESULT_HEIGHT: f32 = 120.0;
 
 fn main() -> eframe::Result<()> {
     let (config, warning) = config::load();
@@ -123,6 +125,8 @@ struct MuleApp {
     icon: Option<egui::TextureHandle>,
     /// Part de la hauteur disponible occupée par la zone Résultat (0,15 à 0,75).
     result_ratio: f32,
+    /// Hauteur de contenu mesurée des paramètres à la frame précédente.
+    params_content_height: f32,
 }
 
 impl MuleApp {
@@ -161,6 +165,7 @@ impl MuleApp {
             paste_requested: false,
             icon: None,
             result_ratio: DEFAULT_RESULT_RATIO,
+            params_content_height: 0.0,
         };
 
         // Le mode JAR mémorisé est vérifié dès le lancement : l'utilisateur retrouve un état à jour sans
@@ -865,11 +870,22 @@ impl eframe::App for MuleApp {
             // c'est ce qui faisait dériver le panneau à chaque frame avec un panneau egui auto-dimensionné.
             let area = ui.max_rect();
             let total = area.height();
-            let result_height =
-                (total * self.result_ratio).clamp(120.0, (total - 260.0).max(120.0));
+
+            // Hauteur du résultat = la plus petite de deux valeurs :
+            //   • sa part (34 % par défaut, réglable à la poignée) ;
+            //   • la place que le contenu des paramètres lui laisse.
+            // Quand le bloc JAR se déplie, le résultat cède donc la place vers le bas jusqu'à son plancher,
+            // au lieu de forcer un défilement pour atteindre le bouton d'action.
+            // Aucune boucle : le contenu des paramètres ne dépend pas de la hauteur du résultat.
+            let ratio_height = total * self.result_ratio;
+            let content_height = total - self.params_content_height - RESULT_HANDLE;
+            let result_height = ratio_height
+                .min(content_height)
+                .clamp(MIN_RESULT_HEIGHT, total * MAX_RESULT_RATIO)
+                .min((total - MIN_RESULT_HEIGHT).max(MIN_RESULT_HEIGHT));
             let params_height = (total - result_height - RESULT_HANDLE).max(0.0);
 
-            ui.allocate_ui_with_layout(
+            let params = ui.allocate_ui_with_layout(
                 egui::vec2(area.width(), params_height),
                 egui::Layout::top_down(egui::Align::Min),
                 |ui| {
@@ -888,9 +904,13 @@ impl eframe::App for MuleApp {
 
                             self.action_row(ui, &palette);
                             ui.add_space(10.0);
-                        });
+                        })
                 },
             );
+
+            // Mesure du contenu réel des paramètres, utilisée à la frame suivante pour laisser la place
+            // au résultat. Elle ne dépend que de la largeur et du contenu, jamais de la hauteur allouée.
+            self.params_content_height = params.inner.content_size.y;
 
             let (handle, response) = ui
                 .allocate_exact_size(egui::vec2(area.width(), RESULT_HANDLE), egui::Sense::drag());

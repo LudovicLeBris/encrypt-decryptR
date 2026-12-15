@@ -115,6 +115,10 @@ ne pas la redimensionner à chaque lancement.*
   entre 15 % et 75 %), réglable en tirant la poignée située entre les paramètres et le résultat. Sa hauteur
   ne doit **jamais** dépendre de son propre contenu : aucune dérive ni repositionnement spontané au
   déplacement de la souris ou au redimensionnement de la fenêtre.
+- **CA-6.8** Quand le contenu des paramètres grandit (dépliage du bloc JAR), la zone Résultat **cède la
+  place** jusqu'à un plancher de 120 points, au lieu d'imposer un défilement pour atteindre le bouton
+  d'action. Le bouton « Chiffrer » / « Déchiffrer » reste donc visible sans défiler tant que la fenêtre
+  offre la place minimale.
 - **CA-6.5** La taille est mémorisée même quand la position ne l'est pas (compositeur Wayland) : la fenêtre
   rouvre à la bonne taille, placée par le système.
 - **CA-6.6** La taille mémorisée est indépendante du facteur de zoom : un zoom à 130 % ne fait pas
