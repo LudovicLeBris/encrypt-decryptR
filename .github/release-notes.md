@@ -2,6 +2,25 @@ Outil graphique de chiffrement / déchiffrement des **secure properties MuleSoft
 officiel `secure-properties-tool-j17.jar`, avec un moteur interne qui ne demande aucune JVM et un mode
 optionnel qui délègue le calcul au JAR officiel.
 
+### Nouveautés de la 0.3.0
+
+- **Interface retravaillée** : un écran en blocs titrés (MOTEUR, CHIFFREMENT, ENTRÉE, RÉSULTAT), libellés
+  alignés, bouton d'action toujours à portée, zone de résultat occupant environ un tiers de la fenêtre.
+  Les calculs sont strictement inchangés.
+- **Thème clair ou sombre**, sombre par défaut, bascule en un clic et choix retrouvé au lancement suivant.
+- **Zoom de 20 % à 500 %** (`−` / pourcentage / `+`, clic sur le pourcentage = 100 %), mémorisé, avec les
+  raccourcis `Ctrl +`, `Ctrl -` et `Ctrl 0`.
+- **Confort de saisie** : boutons Coller / Effacer / Copier, indicateur de validité de la clé (16, 24 ou
+  32 octets), compteur de caractères du résultat, raccourcis `Ctrl+Entrée` (lancer) et `Ctrl+Maj+C`
+  (copier).
+- **Fenêtre mémorisée** : taille et position sont retrouvées au lancement (la position seulement là où le
+  système la communique, comme sous X11).
+- **Icône et identité** : l'application porte son icône et s'annonce comme `encrypt-decryptR` au système —
+  plus de « inconnu » ni d'icône générique dans le sélecteur de tâches.
+- **Mode JAR plus discret** : le bloc de réglages se replie, son état reste visible sous forme de pastille
+  (« JAR vérifié — Java 17 », « Java introuvable »…), et il se replie de lui-même après une vérification
+  réussie.
+
 ### Nouveautés de la 0.2.0
 
 - **Second moteur : JAR MuleSoft.** L'outil peut exécuter le `secure-properties-tool.jar` officiel par une
