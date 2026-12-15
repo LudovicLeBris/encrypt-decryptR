@@ -114,9 +114,9 @@ plus, SmartScreen affichera « Windows a protégé votre PC » au premier lancem
 | Réf. | Limite | Conséquence |
 |---|---|---|
 | B-1 | Signature ad-hoc (macOS), aucune signature Authenticode (Windows) | Avertissements Gatekeeper et SmartScreen au premier lancement. |
-| B-2 | Pas d'icône | Icône générique ; `Info.plist` n'a pas de `CFBundleIconFile`. |
+| B-2 | Icône partielle | La fenêtre et la barre des tâches ont désormais l'icône embarquée, mais le bundle macOS n'a pas de `CFBundleIconFile` et l'exécutable Windows n'a pas de ressource d'icône : l'icône du Finder/Explorateur et du Dock reste générique. |
 | B-3 | Aucune exécution des binaires en CI | Les jobs vérifient architecture, signature et dépendances (`lipo -archs`, `codesign --verify`, `ldd`), ils ne lancent pas la GUI — un runner n'a pas d'affichage utilisable. Un binaire qui compile n'est pas un binaire qui s'ouvre. |
-| B-4 | Pas d'AppImage ni de `.deb` | Archive tar.gz uniquement ; pas d'intégration au menu applicatif Linux. |
+| B-4 | Pas d'AppImage ni de `.deb` | Archive tar.gz uniquement ; le fichier `packaging/encrypt-decryptR.desktop` est fourni dans le dépôt mais aucune archive ne l'installe dans le menu applicatif. |
 | B-5 | Public dépend de GitHub | Si le miroir ou le dépôt GitHub disparaît, plus de build. Le code reste sur Forgejo. |
 | B-6 | Le dépôt GitHub est public | Code, historique, doc et PR visibles et indexables. Décision assumée pour obtenir les runners gratuits. |
 | B-7 | Windows et Linux non testés à l'exécution | Aucun binaire Windows ou Linux n'a encore été lancé en conditions réelles. |

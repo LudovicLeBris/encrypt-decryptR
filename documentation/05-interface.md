@@ -93,7 +93,28 @@ caractères visibles. L'indicateur est **informatif** : il ne désactive jamais 
 - Fichier illisible, JSON invalide ou version inconnue : réglages par défaut et avertissement non bloquant
   en haut de la fenêtre.
 
-## 8. Limites assumées
+## 8. Identité et icône
+
+- La fenêtre déclare l'identité `encrypt-decryptR` (`WM_CLASS` sous X11, `app_id` sous Wayland) : le
+  sélecteur de tâches affiche ce nom, et non plus « inconnu ».
+- L'icône (`assets/icon.png`, 512 × 512) est **embarquée dans le binaire** : elle est disponible depuis les
+  archives publiées, sans fichier à installer. Un échec de décodage est sans conséquence — l'icône par
+  défaut du système s'applique.
+- Pour une installation sur le bureau Linux, `packaging/encrypt-decryptR.desktop` fournit l'entrée de
+  menu (`StartupWMClass` aligné sur l'identité) et attend l'icône installée sous le nom
+  `encrypt-decryptR` :
+
+  ```bash
+  install -Dm644 assets/icon.png ~/.local/share/icons/hicolor/512x512/apps/encrypt-decryptR.png
+  install -Dm644 packaging/encrypt-decryptR.desktop ~/.local/share/applications/encrypt-decryptR.desktop
+  gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor 2>/dev/null || true
+  ```
+
+  Le binaire doit se trouver dans le `PATH` (ou adapter la ligne `Exec=`), puisque le nom seul est utilisé.
+- Non couvert à ce stade : icône du bundle macOS (`.icns` / `CFBundleIconFile`) et ressource d'exécutable
+  Windows, qui demandent une fabrication d'icônes dans la chaîne de build.
+
+## 9. Limites assumées
 
 - **Pas de « responsive » au sens web** : egui ne connaît pas de points de rupture CSS. La mise en page
   suit la largeur disponible, mais l'écran reste en une colonne quel que soit le redimensionnement.

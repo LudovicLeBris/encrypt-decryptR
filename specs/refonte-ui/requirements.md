@@ -162,6 +162,27 @@ confortablement sur un écran dense ou un écran éloigné.*
   (champs et champs multilignes en pleine largeur, résultat extensible), sans débordement horizontal à
   20 % ni à 500 %.
 
+### US-10 — Reconnaître la fenêtre dans le système
+
+*En tant qu'utilisateur, je veux identifier l'application dans le sélecteur de tâches, afin de la
+distinguer des autres fenêtres quand plusieurs sont ouvertes.*
+
+Demandée le 2026-12-15, après constat dans le sélecteur Alt+Tab : application affichée comme « inconnu »,
+sans icône.
+
+- **CA-10.1** La fenêtre porte une icône dès le lancement ; l'icône embarquée est identique dans les trois
+  archives publiées (aucun fichier externe à installer).
+- **CA-10.2** L'application déclare une identité stable (`encrypt-decryptR`) au gestionnaire de fenêtres :
+  le sélecteur de tâches affiche ce nom et non plus « inconnu ».
+- **CA-10.3** Un fichier `.desktop` est fourni dans le dépôt pour une installation sur le bureau Linux,
+  avec `StartupWMClass` identique à l'identité déclarée, afin que la fenêtre soit rattachée à l'entrée.
+- **CA-10.4** Si l'image embarquée ne se décode pas, l'application démarre normalement avec l'icône par
+  défaut du système : aucune erreur bloquante.
+- **CA-10.5** L'icône applicative du bundle macOS (`.icns`/`CFBundleIconFile`) et la ressource d'exécutable
+  Windows restent **hors périmètre** de cette itération : elles exigent une fabrication d'icônes par
+  plateforme dans la chaîne de build.
+
+
 
 ## 3. Cas limites et comportements attendus
 

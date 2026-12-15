@@ -29,6 +29,9 @@ fn main() -> eframe::Result<()> {
     let (config, warning) = config::load();
 
     let mut viewport = egui::ViewportBuilder::default()
+        // Identité de l'application : nomme la fenêtre dans le sélecteur de tâches (WM_CLASS sous X11,
+        // `app_id` sous Wayland) et permet à un fichier .desktop de s'y rattacher.
+        .with_app_id("encrypt-decryptR")
         .with_inner_size(
             config
                 .window
@@ -36,6 +39,9 @@ fn main() -> eframe::Result<()> {
                 .unwrap_or(DEFAULT_SIZE),
         )
         .with_min_inner_size(MIN_SIZE);
+    if let Some(icon) = appearance::window_icon() {
+        viewport = viewport.with_icon(icon);
+    }
     if let Some(geometry) = config.window {
         viewport = viewport.with_position([geometry.x, geometry.y]);
     }

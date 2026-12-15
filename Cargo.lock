@@ -1049,6 +1049,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui-file-dialog",
+ "image",
  "rand",
  "serde",
  "serde_json",

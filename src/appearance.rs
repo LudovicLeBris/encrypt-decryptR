@@ -6,6 +6,23 @@ use crate::config::AppTheme;
 use eframe::egui;
 use egui::{Color32, Margin, RichText, Stroke};
 
+/// Icône de fenêtre, embarquée dans le binaire pour rester disponible dans les archives publiées.
+const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
+
+/// Icône transmise au gestionnaire de fenêtres (barre des tâches, sélecteur Alt+Tab).
+///
+/// `None` si l'image embarquée ne se décode pas : l'application démarre alors avec l'icône par défaut du
+/// système plutôt que d'échouer.
+pub fn window_icon() -> Option<egui::IconData> {
+    let image = image::load_from_memory(ICON_PNG).ok()?.to_rgba8();
+    let (width, height) = image.dimensions();
+    Some(egui::IconData {
+        rgba: image.into_raw(),
+        width,
+        height,
+    })
+}
+
 /// Validité d'une clé AES, à but **informatif** : elle ne conditionne jamais le lancement d'une opération.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyStatus {
@@ -220,6 +237,19 @@ mod tests {
         assert_eq!(zoom_label(1.0), "100 %");
         assert_eq!(zoom_label(1.34), "134 %");
         assert_eq!(zoom_label(4.999), "500 %");
+    }
+
+    #[test]
+    fn icone_embarquee_decodable() {
+        let icon = window_icon().expect("l'icône embarquée doit se décoder");
+        assert_eq!(icon.width, 512);
+        assert_eq!(icon.height, 512);
+        assert_eq!(icon.rgba.len(), (512 * 512 * 4) as usize);
+        // Le centre est opaque : l'icône ne doit pas être une image entièrement transparente.
+        let center = ((512 / 2) * 512 + 512 / 2) * 4;
+        assert_eq!(icon.rgba[center + 3], 255);
+        // Le coin est arrondi, donc transparent.
+        assert_eq!(icon.rgba[3], 0);
     }
 
     #[test]

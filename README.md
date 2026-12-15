@@ -56,6 +56,8 @@ texte donnent la même sortie, et Mule déchiffre ce que produit l'outil.
 - **Raccourcis** : `Ctrl+Entrée` lance l'opération, `Ctrl+Maj+C` copie le résultat, `Ctrl +` / `Ctrl -` /
   `Ctrl 0` agissent sur le zoom (`Cmd` sur macOS).
 - Taille et position de la fenêtre sont retrouvées au lancement suivant.
+- La fenêtre porte son icône et s'annonce comme `encrypt-decryptR` au système : plus de « inconnu » dans le
+  sélecteur de tâches.
 
 Détails et limites : [`documentation/05-interface.md`](documentation/05-interface.md).
 
@@ -113,8 +115,9 @@ PATH=/chemin/vers/jre-17/bin:$PATH MULESOFT_JAR=/chemin/secure-properties-tool.j
   vérification explicite de Java et du JAR. 30 tests automatisés, dont la recette croisée des deux moteurs
   contre le JAR réel (vecteurs de référence, round-trip, équivalence stricte).
 - Itération 3 : interface en blocs titrés, thème clair/sombre mémorisé, zoom 20–500 % mémorisé, actions
-  Coller / Effacer / Copier, indicateur de validité de la clé, raccourcis clavier et mémoire de fenêtre —
-  calculs strictement inchangés. 40 tests automatisés.
+  Coller / Effacer / Copier, indicateur de validité de la clé, raccourcis clavier, mémoire de fenêtre,
+  icône et identité `encrypt-decryptR` pour le système — calculs strictement inchangés. 41 tests
+  automatisés.
 
 macOS est produit par GitHub Actions sur ce miroir public (runners macOS gratuits). Le développement se
 fait sur une forge Forgejo auto-hébergée ; ce dépôt en est le miroir de publication.
