@@ -129,6 +129,27 @@ cours… », double clic impossible.
 Le timeout est appliqué dans le fil (`try_wait` toutes les 50 ms, `kill()` puis message `Timeout`) :
 l'interface, elle, n'attend jamais.
 
+### 2.5 Pourquoi pas d'encapsulation de la JVM (JNI)
+
+Option examinée et écartée, pour des raisons mesurées sur le JAR réel :
+
+1. **`System.exit` tue le processus hôte.** `SecurePropertiesTool.main()` termine par `System.exit(...)` sur
+   ses chemins d'erreur — c'est l'origine du code de sortie 2 observé sans trace d'exception quand la clé
+   est trop courte. Sous JNI, une clé de 5 caractères fermerait l'application entière.
+2. **Une JVM ne se crée qu'une fois par processus.** Changer de JAR, réessayer après un `exit`, ou
+   réinitialiser un état cassé devient impossible sans redémarrer l'outil.
+3. **Aucune API stable.** La seule entrée documentée du JAR est `main` ; appeler les classes internes
+   (`EncrypterBuilder`, `mule-encryption 1.9.7`) lie l'outil à une version précise du fichier et casse à la
+   première mise à jour.
+4. **Aucun prérequis supprimé.** Il faudrait de toute façon une JVM installée, plus la localisation de
+   `libjvm.so` / `jvm.dll` propre à chaque OS — plus complexe qu'un binaire `java` dans le PATH.
+5. **Capturer stdout/stderr in-process** impose de détourner `System.out` globalement ; le sous-processus
+   donne les trois flux et un `kill()` propre, donc le timeout.
+6. **Sécurité et robustesse** : `unsafe` + crate `jni`, aucun bac à sable, un plantage natif devient un
+   crash de l'interface.
+
+Le sous-processus isole, borne et reste remplaçable ; il gagne ~0,5 s de latence, seul coût réel.
+
 ## 3. Persistance `config.rs`
 
 ```json
@@ -213,6 +234,9 @@ cargo test -- --nocapture
 ```
 
 ## 7. Documentation
+
+> Ces documents sont des **livrables d'implémentation** (tâches T7 et T8 de `tasks.md`), pas des fichiers
+> existants : à l'étape de conception, seuls `specs/moteur-jar/requirements.md` et `design.md` existent.
 
 - Nouveau `documentation/04-moteur-jar.md` : pourquoi deux moteurs, prérequis Java (17 recommandé, 8
   minimum selon le JAR), comportement observé du JAR (grammaire, codes de sortie), limites (clé visible
