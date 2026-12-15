@@ -1,5 +1,9 @@
 # 02 — Spécification de l'itération 1
 
+> **Suite :** l'itération 2 ajoute un second moteur de calcul (JAR officiel MuleSoft) — voir
+> [`04-moteur-jar.md`](04-moteur-jar.md). Le contenu ci-dessous décrit l'itération 1 telle que livrée ;
+> le moteur interne qu'elle spécifie est inchangé.
+
 > Spécification **rétro-documentée** : elle décrit ce qui a été effectivement implémenté et livré dans
 > `src/main.rs` (interface) et `src/crypto.rs` (crypto). Elle sert de référence de comportement pour la
 > suite, pas d'intention initiale.
