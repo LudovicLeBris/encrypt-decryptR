@@ -3,7 +3,9 @@
 Outil graphique de chiffrement / déchiffrement des **secure properties MuleSoft**, en remplacement du
 JAR officiel `secure-properties-tool-j17.jar`.
 
-Rust + [egui/eframe](https://github.com/emilk/egui). Aucune JVM requise, aucun accès réseau.
+Rust + [egui/eframe](https://github.com/emilk/egui). Deux moteurs de calcul : une implémentation Rust
+embarquée (aucune JVM, aucun accès réseau) et, en option, l'exécution du **JAR officiel MuleSoft** par une
+JVM locale pour recouper les valeurs avec le runtime de référence.
 
 [![build](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build.yml)
 
@@ -36,20 +38,42 @@ Toutes les versions : [releases](https://github.com/LudovicLeBris/encrypt-decryp
 
 ## Utilisation
 
-1. Choisir **Encrypt** ou **Decrypt**.
-2. Saisir la clé : 16, 24 ou 32 octets. C'est une clé, pas un mot de passe — aucune dérivation, aucun KDF.
-3. Coller la valeur ; au déchiffrement, la syntaxe Mule `![...]` est acceptée telle quelle.
-4. Cocher **Random IV** si les valeurs du projet ont été chiffrées avec `--use-random-iv`.
+1. Choisir le **moteur** : « Interne » (par défaut, aucune dépendance) ou « JAR MuleSoft ».
+2. Choisir **Encrypt** ou **Decrypt**.
+3. Saisir la clé : 16, 24 ou 32 octets. C'est une clé, pas un mot de passe — aucune dérivation, aucun KDF.
+4. Coller la valeur ; au déchiffrement, la syntaxe Mule `![...]` est acceptée telle quelle.
+5. Cocher **Random IV** si les valeurs du projet ont été chiffrées avec `--use-random-iv`.
 
 Les valeurs produites sont compatibles octet pour octet avec celles de Mule : la même clé et le même
 texte donnent la même sortie, et Mule déchiffre ce que produit l'outil.
+
+### Mode JAR MuleSoft
+
+Pour garantir la conformité avec le runtime d'un projet, l'outil peut déléguer le calcul au JAR officiel.
+
+1. Cocher le moteur **JAR MuleSoft**.
+2. Cliquer sur **Choisir le JAR…** et désigner `secure-properties-tool.jar`. La vérification se lance
+   automatiquement et affiche la version de Java détectée.
+3. Chiffrer ou déchiffrer normalement : l'écran ne change pas.
+
+Prérequis : Java installé **et présent dans le PATH** (Java 17 recommandé ; le JAR historique démarre dès
+Java 8, la variante `-j17.jar` exige Java 17), et le fichier JAR officiel de MuleSoft. Le chemin et le
+moteur choisi sont mémorisés entre deux lancements — dans un fichier de configuration qui ne contient
+jamais de clé. Détails, messages d'erreur et limites : [`documentation/04-moteur-jar.md`](documentation/04-moteur-jar.md).
 
 ## Compiler
 
 ```bash
 cargo run              # lancement en développement
 cargo build --release  # binaire dans target/release/
-cargo clippy -- -D warnings
+cargo clippy --all-targets -- -D warnings
+cargo test             # tests unitaires ; les tests du mode JAR se désactivent sans JVM
+```
+
+Recette du mode JAR contre le fichier réel :
+
+```bash
+PATH=/chemin/vers/jre-17/bin:$PATH MULESOFT_JAR=/chemin/secure-properties-tool.jar cargo test
 ```
 
 ## Documentation
@@ -59,12 +83,17 @@ cargo clippy -- -D warnings
 | [`documentation/01-objectif.md`](documentation/01-objectif.md) | Contexte, problème, objectif, périmètre |
 | [`documentation/02-specifications-iteration-1.md`](documentation/02-specifications-iteration-1.md) | Spécification de l'itération 1 telle que livrée : récits utilisateur, critères d'acceptation, algorithme, vecteurs de référence, limites |
 | [`documentation/03-builds-et-releases.md`](documentation/03-builds-et-releases.md) | Builds macOS / Windows / Linux via GitHub Actions : miroir, workflow, compatibilité, signature, limites |
+| [`documentation/04-moteur-jar.md`](documentation/04-moteur-jar.md) | Moteur JAR : prérequis Java, grammaire réelle du JAR, vérification, messages d'erreur, limites |
+| [`specs/moteur-jar/`](specs/moteur-jar/) | Exigences, conception technique et découpage de l'itération 2 |
 
 ## État
 
 Itération 1 livrée : AES (128/192/256) en mode CBC, IV dérivé de la clé (comportement MuleSoft par défaut)
-ou IV aléatoire, format `![...]` optionnel. **Aucun test automatisé** dans le dépôt — les vecteurs de
-référence de la spec sont le jeu de régression à reprendre.
+ou IV aléatoire, format `![...]` optionnel.
+
+Itération 2 en cours de validation : second moteur exécutant le JAR officiel MuleSoft, choix mémorisé entre
+deux lancements, vérification explicite de Java et du JAR. 30 tests automatisés, dont la recette croisée
+des deux moteurs contre le JAR réel (vecteurs de référence, round-trip, équivalence stricte).
 
 macOS est produit par GitHub Actions sur ce miroir public (runners macOS gratuits). Le développement se
 fait sur une forge Forgejo auto-hébergée ; ce dépôt en est le miroir de publication.

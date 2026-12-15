@@ -1,0 +1,484 @@
+//! Appel du JAR officiel MuleSoft (`secure-properties-tool.jar`) via une JVM locale.
+//!
+//! Grammaire réelle, relevée sur le fichier livré :
+//!
+//! ```text
+//! java -cp <jar> com.mulesoft.tools.SecurePropertiesTool \
+//!      string <encrypt|decrypt> <ALGORITHME> <MODE> <clé> <valeur> [--use-random-iv]
+//! ```
+//!
+//! L'algorithme et le mode sont des noms d'énumération Java, sensibles à la casse (`AES`, `CBC`) : un
+//! libellé d'interface en minuscules est refusé par le JAR. Le chiffrement rend un base64 nu ; le
+//! déchiffrement n'accepte pas l'enrobage `![...]`, qui doit donc être retiré avant l'appel.
+
+use crate::crypto::{Algorithm, CipherMode, Operation};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// Classe principale du JAR officiel.
+pub const MAIN_CLASS: &str = "com.mulesoft.tools.SecurePropertiesTool";
+
+/// Délai au-delà duquel une JVM est considérée comme bloquée et interrompue.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Une invocation du JAR, décrite indépendamment de son exécution (donc testable sans JVM).
+#[derive(Debug, Clone)]
+pub struct JarCall {
+    pub jar: PathBuf,
+    pub operation: Operation,
+    pub algorithm: Algorithm,
+    pub mode: CipherMode,
+    pub key: String,
+    pub value: String,
+    pub use_random_iv: bool,
+}
+
+/// Erreurs d'exécution du moteur JAR. Chaque variante porte un message français ; `detail()` rend la
+/// sortie brute de Java pour l'affichage, sans jamais inclure la clé.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum JarError {
+    JavaNotFound,
+    JarNotFound(PathBuf),
+    JarUnusable(String),
+    ToolRejected(String),
+    EmptyOutput(String),
+    Timeout(u64),
+    Spawn(String),
+}
+
+impl JarError {
+    pub fn message(&self) -> String {
+        match self {
+            Self::JavaNotFound => {
+                "Java introuvable dans le PATH. Installez un JRE 17 et vérifiez le PATH."
+                    .to_string()
+            }
+            Self::JarNotFound(path) => format!("Fichier JAR introuvable : {}", path.display()),
+            Self::JarUnusable(_) => {
+                "Le fichier choisi n'est pas un JAR MuleSoft exploitable.".to_string()
+            }
+            Self::ToolRejected(_) => "Le JAR a refusé l'opération.".to_string(),
+            Self::EmptyOutput(_) => "Le JAR n'a rendu aucune valeur exploitable.".to_string(),
+            Self::Timeout(secs) => {
+                format!("Le JAR n'a pas rendu la main en {secs} s ; exécution interrompue.")
+            }
+            Self::Spawn(_) => "Impossible de lancer java.".to_string(),
+        }
+    }
+
+    pub fn detail(&self) -> Option<&str> {
+        match self {
+            Self::JarUnusable(detail) | Self::ToolRejected(detail) | Self::EmptyOutput(detail) => {
+                let detail = detail.trim();
+                (!detail.is_empty()).then_some(detail)
+            }
+            Self::Spawn(detail) => Some(detail.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Message prêt à afficher : traduction française, puis sortie brute de Java.
+    pub fn user_message(&self) -> String {
+        match self.detail() {
+            Some(detail) => format!("{}\n{detail}", self.message()),
+            None => self.message(),
+        }
+    }
+}
+
+/// Nom d'énumération Java attendu par le JAR pour un algorithme d'interface.
+pub fn algorithm_name(algorithm: Algorithm) -> &'static str {
+    match algorithm {
+        Algorithm::Aes => "AES",
+    }
+}
+
+/// Nom d'énumération Java attendu par le JAR pour un mode d'interface.
+pub fn mode_name(mode: CipherMode) -> &'static str {
+    match mode {
+        CipherMode::Cbc => "CBC",
+    }
+}
+
+pub fn operation_name(operation: Operation) -> &'static str {
+    match operation {
+        Operation::Encrypt => "encrypt",
+        Operation::Decrypt => "decrypt",
+    }
+}
+
+/// Retire `trim()` puis l'enrobage Mule `![...]`. Le JAR refuse l'enrobage au déchiffrement.
+pub fn strip_wrapping(value: &str) -> &str {
+    let trimmed = value.trim();
+    match trimmed
+        .strip_prefix("![")
+        .and_then(|rest| rest.strip_suffix(']'))
+    {
+        Some(inner) => inner.trim(),
+        None => trimmed,
+    }
+}
+
+/// Arguments complets passés à `java` (tout ce qui suit le binaire).
+pub fn build_args(call: &JarCall) -> Vec<OsString> {
+    let value = match call.operation {
+        Operation::Encrypt => call.value.clone(),
+        Operation::Decrypt => strip_wrapping(&call.value).to_string(),
+    };
+
+    let mut args: Vec<OsString> = vec![
+        "-cp".into(),
+        call.jar.clone().into_os_string(),
+        MAIN_CLASS.into(),
+        "string".into(),
+        operation_name(call.operation).into(),
+        algorithm_name(call.algorithm).into(),
+        mode_name(call.mode).into(),
+        call.key.clone().into(),
+        value.into(),
+    ];
+
+    if call.use_random_iv {
+        args.push("--use-random-iv".into());
+    }
+
+    args
+}
+
+/// Extrait la valeur utile de stdout : dernière ligne non vide, sans enrobage éventuel.
+pub fn normalize_stdout(raw: &str) -> Option<String> {
+    raw.lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .map(|line| strip_wrapping(line).to_string())
+        .filter(|line| !line.is_empty())
+}
+
+/// Exécute le JAR et rend la valeur produite (sans enrobage).
+pub fn execute(java: &Path, call: &JarCall, timeout: Duration) -> Result<String, JarError> {
+    if !call.jar.is_file() {
+        return Err(JarError::JarNotFound(call.jar.clone()));
+    }
+
+    let mut command = Command::new(java);
+    command
+        .args(build_args(call))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    // Sous Windows, une application graphique lancerait sinon une console noire par appel.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+
+    let mut child = command
+        .spawn()
+        .map_err(|err| JarError::Spawn(err.to_string()))?;
+
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(JarError::Timeout(timeout.as_secs()));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(err) => return Err(JarError::Spawn(err.to_string())),
+        }
+    }
+
+    let output = child
+        .wait_with_output()
+        .map_err(|err| JarError::Spawn(err.to_string()))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+
+    classify(output.status.success(), &stdout, &stderr)
+}
+
+/// Interprète le résultat d'une exécution. Séparée de `execute` pour être testable sans JVM.
+pub fn classify(success: bool, stdout: &str, stderr: &str) -> Result<String, JarError> {
+    if success {
+        return normalize_stdout(stdout)
+            .ok_or_else(|| JarError::EmptyOutput(format!("stdout : {stdout}\nstderr : {stderr}")));
+    }
+
+    let detail = format!("stdout : {}\nstderr : {}", stdout.trim(), stderr.trim());
+
+    if stderr.contains("ClassNotFoundException")
+        || stderr.contains("Could not find or load main class")
+    {
+        return Err(JarError::JarUnusable(detail));
+    }
+
+    Err(JarError::ToolRejected(detail))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Détection de la JVM et vérification du JAR
+// ---------------------------------------------------------------------------------------------
+
+fn java_executables() -> [&'static str; 2] {
+    if cfg!(windows) {
+        ["java.exe", "java"]
+    } else {
+        ["java", "java.exe"]
+    }
+}
+
+/// Cherche un `java` exécutable : d'abord dans le `PATH`, puis dans `JAVA_HOME`.
+pub fn detect_java() -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
+    if let Some(path) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path) {
+            for name in java_executables() {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    candidates.push(candidate);
+                }
+            }
+        }
+    }
+
+    if let Some(home) = std::env::var_os("JAVA_HOME") {
+        for name in java_executables() {
+            let candidate = PathBuf::from(&home).join("bin").join(name);
+            if candidate.is_file() {
+                candidates.push(candidate);
+            }
+        }
+    }
+
+    candidates
+        .into_iter()
+        .find(|candidate| java_version(candidate).is_some())
+}
+
+/// Version de la JVM, lue sur la première ligne de `java -version` (émise sur stderr).
+pub fn java_version(java: &Path) -> Option<String> {
+    let output = Command::new(java)
+        .arg("-version")
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    parse_java_version(&stderr)
+}
+
+/// Extrait `17.0.21.1` de `openjdk version "17.0.21.1" 2026-11-17`.
+pub fn parse_java_version(raw: &str) -> Option<String> {
+    let first_line = raw.lines().next()?;
+    let start = first_line.find('"')? + 1;
+    let end = first_line[start..].find('"')? + start;
+    let version = &first_line[start..end];
+    (!version.is_empty()).then(|| version.to_string())
+}
+
+/// Vérifie que le JAR est exploitable : un appel sans argument doit produire l'aide du JAR.
+pub fn verify(java: &Path, jar: &Path) -> Result<(), JarError> {
+    if !jar.is_file() {
+        return Err(JarError::JarNotFound(jar.to_path_buf()));
+    }
+
+    let mut command = Command::new(java);
+    command
+        .arg("-cp")
+        .arg(jar)
+        .arg(MAIN_CLASS)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+
+    let output = command
+        .spawn()
+        .and_then(|child| child.wait_with_output())
+        .map_err(|err| JarError::Spawn(err.to_string()))?;
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+
+    if stdout.contains("Usage:") || stderr.contains("Usage:") {
+        return Ok(());
+    }
+
+    Err(JarError::JarUnusable(format!(
+        "stdout : {}\nstderr : {}",
+        stdout.trim(),
+        stderr.trim()
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn call(operation: Operation, value: &str, random_iv: bool) -> JarCall {
+        JarCall {
+            jar: PathBuf::from("/outils/secure properties tool.jar"),
+            operation,
+            algorithm: Algorithm::Aes,
+            mode: CipherMode::Cbc,
+            key: "1234567890123456".to_string(),
+            value: value.to_string(),
+            use_random_iv: random_iv,
+        }
+    }
+
+    fn args_as_strings(call: &JarCall) -> Vec<String> {
+        build_args(call)
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn arguments_dans_l_ordre_attendu_par_le_jar() {
+        let args = args_as_strings(&call(Operation::Encrypt, "secret", false));
+        assert_eq!(
+            args,
+            vec![
+                "-cp",
+                "/outils/secure properties tool.jar",
+                MAIN_CLASS,
+                "string",
+                "encrypt",
+                "AES",
+                "CBC",
+                "1234567890123456",
+                "secret",
+            ]
+        );
+    }
+
+    #[test]
+    fn algorithme_en_majuscules_car_le_jar_refuse_les_minuscules() {
+        let args = args_as_strings(&call(Operation::Decrypt, "ZGVjaWZmaQ==", false));
+        assert_eq!(args[5], "AES");
+        assert_eq!(args[6], "CBC");
+    }
+
+    #[test]
+    fn random_iv_ajoute_en_derniere_position() {
+        let args = args_as_strings(&call(Operation::Encrypt, "secret", true));
+        assert_eq!(args.last().unwrap(), "--use-random-iv");
+        assert_eq!(args.len(), 10);
+
+        let sans = args_as_strings(&call(Operation::Encrypt, "secret", false));
+        assert_eq!(sans.len(), 9);
+    }
+
+    #[test]
+    fn enrobage_retire_avant_dechiffrement_car_le_jar_le_refuse() {
+        let args = args_as_strings(&call(Operation::Decrypt, "  ![ZGVjaWZmaQ==]  ", false));
+        assert_eq!(args.last().unwrap(), "ZGVjaWZmaQ==");
+    }
+
+    #[test]
+    fn enrobage_conserve_au_chiffrement_qui_n_en_produit_jamais() {
+        let args = args_as_strings(&call(Operation::Encrypt, "![abc]", false));
+        assert_eq!(args.last().unwrap(), "![abc]");
+    }
+
+    #[test]
+    fn valeurs_hostiles_transmises_intactes() {
+        let hostile = "mot de passe: éàü ! $HOME \" ' ; | & > <";
+        let args = args_as_strings(&call(Operation::Encrypt, hostile, false));
+        assert_eq!(args.last().unwrap(), hostile);
+        // Aucun argument n'est interprété : la liste reste de taille fixe, pas de découpage.
+        assert_eq!(args.len(), 9);
+    }
+
+    #[test]
+    fn normalisation_sortie_nue() {
+        assert_eq!(
+            normalize_stdout("gmhxU9Ir4kk8AGO/NHD3cQ==\n"),
+            Some("gmhxU9Ir4kk8AGO/NHD3cQ==".to_string())
+        );
+    }
+
+    #[test]
+    fn normalisation_sortie_entouree_et_bruitee() {
+        assert_eq!(
+            normalize_stdout("Picked up JAVA_TOOL_OPTIONS\n\n  ![abc=]  \n"),
+            Some("abc=".to_string())
+        );
+    }
+
+    #[test]
+    fn normalisation_sortie_vide() {
+        assert_eq!(normalize_stdout("  \n\n "), None);
+        assert_eq!(normalize_stdout(""), None);
+    }
+
+    #[test]
+    fn erreur_metier_remontee_avec_sa_sortie_brute() {
+        let result = classify(false, "", "Invalid AES key length: 5 bytes\n");
+        match result {
+            Err(JarError::ToolRejected(detail)) => {
+                assert!(detail.contains("Invalid AES key length"));
+            }
+            other => panic!("attendu ToolRejected, obtenu {other:?}"),
+        }
+    }
+
+    #[test]
+    fn jar_invalide_distingue_de_l_erreur_metier() {
+        let stderr = "Error: Could not find or load main class com.mulesoft.tools.SecurePropertiesTool\nCaused by: java.lang.ClassNotFoundException: com.mulesoft.tools.SecurePropertiesTool";
+        let result = classify(false, "", stderr);
+        assert!(matches!(result, Err(JarError::JarUnusable(_))));
+
+        let message = result.unwrap_err().message();
+        assert!(message.contains("JAR MuleSoft exploitable"));
+    }
+
+    #[test]
+    fn succes_sans_valeur_signale_une_sortie_vide() {
+        let result = classify(true, "   \n", "");
+        assert!(matches!(result, Err(JarError::EmptyOutput(_))));
+    }
+
+    #[test]
+    fn message_utilisateur_contient_traduction_et_detail() {
+        let err = JarError::ToolRejected("Invalid AES key length: 5 bytes".to_string());
+        let message = err.user_message();
+        assert!(message.starts_with("Le JAR a refusé l'opération."));
+        assert!(message.contains("Invalid AES key length: 5 bytes"));
+    }
+
+    #[test]
+    fn version_java_extraite_de_la_premiere_ligne() {
+        let raw = "openjdk version \"17.0.21.1\" 2026-11-17\nOpenJDK Runtime Environment";
+        assert_eq!(parse_java_version(raw), Some("17.0.21.1".to_string()));
+        assert_eq!(parse_java_version("bruit sans guillemets"), None);
+    }
+
+    #[test]
+    fn jar_absent_detecte_avant_tout_lancement() {
+        let java = PathBuf::from("/usr/bin/java");
+        let result = execute(
+            &java,
+            &call(Operation::Encrypt, "secret", false),
+            DEFAULT_TIMEOUT,
+        );
+        assert!(matches!(result, Err(JarError::JarNotFound(_))));
+    }
+}
