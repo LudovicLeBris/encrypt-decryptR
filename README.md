@@ -88,12 +88,13 @@ PATH=/chemin/vers/jre-17/bin:$PATH MULESOFT_JAR=/chemin/secure-properties-tool.j
 
 ## État
 
-Itération 1 livrée : AES (128/192/256) en mode CBC, IV dérivé de la clé (comportement MuleSoft par défaut)
-ou IV aléatoire, format `![...]` optionnel.
+**0.2.0** — deux moteurs de calcul.
 
-Itération 2 en cours de validation : second moteur exécutant le JAR officiel MuleSoft, choix mémorisé entre
-deux lancements, vérification explicite de Java et du JAR. 30 tests automatisés, dont la recette croisée
-des deux moteurs contre le JAR réel (vecteurs de référence, round-trip, équivalence stricte).
+- Itération 1 : AES (128/192/256) en mode CBC, IV dérivé de la clé (comportement MuleSoft par défaut) ou
+  IV aléatoire, format `![...]` optionnel.
+- Itération 2 : second moteur exécutant le JAR officiel MuleSoft, choix mémorisé entre deux lancements,
+  vérification explicite de Java et du JAR. 30 tests automatisés, dont la recette croisée des deux moteurs
+  contre le JAR réel (vecteurs de référence, round-trip, équivalence stricte).
 
 macOS est produit par GitHub Actions sur ce miroir public (runners macOS gratuits). Le développement se
 fait sur une forge Forgejo auto-hébergée ; ce dépôt en est le miroir de publication.
