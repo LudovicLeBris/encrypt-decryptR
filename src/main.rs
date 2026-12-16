@@ -1008,6 +1008,55 @@ mod focus_tests {
         rects
     }
 
+    fn click(pos: egui::Pos2) -> egui::RawInput {
+        let mut input = screen();
+        input.events.push(egui::Event::PointerMoved(pos));
+        input.events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        });
+        input
+    }
+
+    #[test]
+    fn cocher_format_mule_ecrit_le_fichier() {
+        let dir = std::env::temp_dir().join("edr-test-config-memoire");
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", &dir);
+
+        let mut app = MuleApp::new(Config::default(), None);
+        assert!(app.wrap_mule_syntax);
+        let ctx = egui::Context::default();
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+
+        // Case « Format Mule », relevée sur la trace de tabulation.
+        let pos = egui::pos2(300.0, 212.0);
+        let _ = ctx.run(click(pos), |ctx| app.ui(ctx));
+        let mut relache = screen();
+        relache.events.push(egui::Event::PointerMoved(pos));
+        let _ = ctx.run(relache, |ctx| app.ui(ctx));
+        let mut relache = screen();
+        relache.events.push(egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let _ = ctx.run(relache, |ctx| app.ui(ctx));
+
+        let chemin = dir.join("encrypt-decryptR").join("config.json");
+        let contenu = std::fs::read_to_string(&chemin)
+            .unwrap_or_else(|e| panic!("fichier absent ({}): {e}", chemin.display()));
+        eprintln!("--- config écrite ---\n{contenu}");
+        assert!(
+            contenu.contains("\"wrap_mule_syntax\": false"),
+            "la case cochée/décochée n'est pas écrite"
+        );
+    }
+
     #[test]
     fn tabulation_suit_l_ordre_visuel_de_haut_en_bas() {
         let rects = tabulation();
