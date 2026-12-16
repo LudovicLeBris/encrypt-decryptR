@@ -114,7 +114,7 @@ PATH=/chemin/vers/jre-17/bin:$PATH MULESOFT_JAR=/chemin/secure-properties-tool.j
 
 ## État
 
-**0.3.0.** Deux moteurs de calcul et une interface retravaillée.
+**0.3.1.** Deux moteurs de calcul, interface retravaillée, correctifs Windows et accessibilité clavier.
 
 - Itération 1 : AES (128/192/256) en mode CBC, IV dérivé de la clé (comportement MuleSoft par défaut) ou
   IV aléatoire, format `![...]` optionnel.
@@ -123,7 +123,7 @@ PATH=/chemin/vers/jre-17/bin:$PATH MULESOFT_JAR=/chemin/secure-properties-tool.j
   contre le JAR réel (vecteurs de référence, round-trip, équivalence stricte).
 - Itération 3 : interface en blocs titrés, thème clair/sombre mémorisé, zoom 20–500 % mémorisé, actions
   Coller / Effacer / Copier, indicateur de validité de la clé, raccourcis clavier, mémoire de fenêtre,
-  icône et identité `encrypt-decryptR` pour le système — calculs strictement inchangés. 42 tests
+  icône et identité `encrypt-decryptR` pour le système — calculs strictement inchangés. 46 tests
   automatisés.
 
 macOS est produit par GitHub Actions sur ce miroir public (runners macOS gratuits). Le développement se
