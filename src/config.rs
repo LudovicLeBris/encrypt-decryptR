@@ -3,6 +3,7 @@
 //! Le fichier ne contient que des préférences d'affichage et le moteur de calcul : aucune clé, aucun texte
 //! saisi par l'utilisateur, aucun résultat n'y est jamais écrit.
 
+use crate::jar;
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -198,6 +199,8 @@ pub fn load_from(path: &Path) -> (Config, Option<String>) {
             config.version = CONFIG_VERSION;
             config.zoom = sanitize_zoom(config.zoom);
             config.window = sanitize_geometry(config.window);
+            // Un chemin enregistré par une version antérieure peut porter un préfixe verbeux Windows.
+            config.jar_path = config.jar_path.as_deref().map(jar::normalize_jar_path);
             (config, None)
         }
         Ok(_) => (

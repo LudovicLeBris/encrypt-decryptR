@@ -23,6 +23,28 @@ pub const MAIN_CLASS: &str = "com.mulesoft.tools.SecurePropertiesTool";
 /// Délai au-delà duquel une JVM est considérée comme bloquée et interrompue.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Retire le préfixe « verbeux » que Windows ajoute aux chemins canoniques (`\\?\C:\…`,
+/// `\\?\UNC\serveur\partage`).
+///
+/// Java ne sait pas lire ces chemins dans un classpath : le JAR n'est alors pas chargé et la JVM répond
+/// « Could not find or load main class … ClassNotFoundException », ce qui laisse croire à un fichier
+/// invalide alors qu'il est parfaitement utilisable.
+pub fn normalize_path(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    if let Some(rest) = trimmed.strip_prefix(r"\\?\") {
+        return rest.to_string();
+    }
+    trimmed.to_string()
+}
+
+/// Même normalisation, pour un chemin déjà typé.
+pub fn normalize_jar_path(path: &Path) -> PathBuf {
+    PathBuf::from(normalize_path(&path.to_string_lossy()))
+}
+
 /// Une invocation du JAR, décrite indépendamment de son exécution (donc testable sans JVM).
 #[derive(Debug, Clone)]
 pub struct JarCall {
@@ -56,8 +78,17 @@ impl JarError {
                     .to_string()
             }
             Self::JarNotFound(path) => format!("Fichier JAR introuvable : {}", path.display()),
-            Self::JarUnusable(_) => {
-                "Le fichier choisi n'est pas un JAR MuleSoft exploitable.".to_string()
+            Self::JarUnusable(detail) => {
+                if detail.contains("ClassNotFoundException")
+                    || detail.contains("Could not find or load main class")
+                {
+                    "Le fichier choisi ne contient pas la classe com.mulesoft.tools.SecurePropertiesTool : \
+                     ce n'est pas le secure-properties-tool.jar attendu (un autre artefact MuleSoft peut \
+                     porter un nom voisin)."
+                        .to_string()
+                } else {
+                    "Le fichier choisi n'est pas un JAR MuleSoft exploitable.".to_string()
+                }
             }
             Self::ToolRejected(_) => "Le JAR a refusé l'opération.".to_string(),
             Self::EmptyOutput(_) => "Le JAR n'a rendu aucune valeur exploitable.".to_string(),
@@ -289,6 +320,7 @@ pub fn parse_java_version(raw: &str) -> Option<String> {
 
 /// Vérifie que le JAR est exploitable : un appel sans argument doit produire l'aide du JAR.
 pub fn verify(java: &Path, jar: &Path) -> Result<(), JarError> {
+    let jar = &normalize_jar_path(jar);
     if !jar.is_file() {
         return Err(JarError::JarNotFound(jar.to_path_buf()));
     }
@@ -408,6 +440,24 @@ mod tests {
     }
 
     #[test]
+    fn prefixe_verbeux_windows_retire() {
+        assert_eq!(
+            normalize_path(r"\\?\C:\Users\cocol\Downloads\secure-properties-tool.jar"),
+            r"C:\Users\cocol\Downloads\secure-properties-tool.jar"
+        );
+        assert_eq!(
+            normalize_path(r"\\?\UNC\serveur\partage\outils\secure-properties-tool.jar"),
+            r"\\serveur\partage\outils\secure-properties-tool.jar"
+        );
+        // Chemin sans préfixe : inchangé, y compris les espaces encadrants.
+        assert_eq!(
+            normalize_path("  /outils/secure properties tool.jar "),
+            "/outils/secure properties tool.jar"
+        );
+        assert_eq!(normalize_path(r"C:\outils\tool.jar"), r"C:\outils\tool.jar");
+    }
+
+    #[test]
     fn normalisation_sortie_nue() {
         assert_eq!(
             normalize_stdout("gmhxU9Ir4kk8AGO/NHD3cQ==\n"),
@@ -447,7 +497,8 @@ mod tests {
         assert!(matches!(result, Err(JarError::JarUnusable(_))));
 
         let message = result.unwrap_err().message();
-        assert!(message.contains("JAR MuleSoft exploitable"));
+        assert!(message.contains("SecurePropertiesTool"));
+        assert!(message.contains("secure-properties-tool.jar"));
     }
 
     #[test]

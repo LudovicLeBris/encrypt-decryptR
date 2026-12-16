@@ -120,6 +120,7 @@ plus, SmartScreen affichera « Windows a protégé votre PC » au premier lancem
 | B-5 | Public dépend de GitHub | Si le miroir ou le dépôt GitHub disparaît, plus de build. Le code reste sur Forgejo. |
 | B-6 | Le dépôt GitHub est public | Code, historique, doc et PR visibles et indexables. Décision assumée pour obtenir les runners gratuits. |
 | B-7 | Windows et Linux non testés à l'exécution | Aucun binaire Windows ou Linux n'a encore été lancé en conditions réelles. |
+| B-8 | Compilation Windows : `link.exe` de Git pour Windows | Git pour Windows place un `link.exe` coreutils dans `usr\bin` ; s'il précède celui de MSVC dans le `PATH`, l'édition de liens échoue (`link: extra operand`). Compiler depuis un x64 Native Tools Command Prompt for VS. Limite d'environnement, pas du projet. |
 
 ## Vérifications
 

@@ -206,7 +206,9 @@ impl MuleApp {
     }
 
     fn set_jar(&mut self, path: PathBuf) {
-        self.engine.jar_path = Some(path);
+        // Le sélecteur de fichier rend un chemin canonique (`\\?\C:\…` sous Windows), que Java ne sait
+        // pas lire dans un classpath : on le ramène à une forme normale.
+        self.engine.jar_path = Some(jar::normalize_jar_path(&path));
         self.engine.java = None;
         self.verified = false;
         self.verification = None;

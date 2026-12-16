@@ -84,6 +84,13 @@ cargo clippy --all-targets -- -D warnings
 cargo test             # tests unitaires ; les tests du mode JAR se désactivent sans JVM
 ```
 
+> **Windows — piège de l'éditeur de liens.** Git pour Windows installe un `link.exe` (outil coreutils)
+> dans `usr\bin` : s'il passe avant celui de Visual Studio, la compilation échoue avec
+> `link: extra operand … Try 'link --help'`. Compiler depuis un **x64 Native Tools Command Prompt for VS**
+> (ou après `vcvars64.bat`), et vérifier `where link` : la première entrée doit être
+> `…\VC\Tools\MSVC\<version>\bin\Hostx64\x64\link.exe`. Le prérequis est le workload
+> « Développement Desktop en C++ » des Build Tools Visual Studio.
+
 Les tests unitaires tournent aussi dans la CI (job `test` du workflow `build`), avant toute compilation de
 livrable.
 
