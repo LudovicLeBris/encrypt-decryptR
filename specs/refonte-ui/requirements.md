@@ -203,7 +203,16 @@ sans icône.
   Windows restent **hors périmètre** de cette itération : elles exigent une fabrication d'icônes par
   plateforme dans la chaîne de build.
 
+### US-11 — Retrouver mes options de format au lancement
 
+*En tant qu'utilisateur, je veux que les cases « Format Mule » (enrobage `![...]`) et « Random IV » gardent
+leur état d'un lancement à l'autre, afin de ne pas les recorriger à chaque ouverture.*
+
+- **CA-11.1** L'état des deux cases est écrit dans le fichier de configuration dès qu'il change, et
+  restauré au lancement (valeurs par défaut : Format Mule coché, Random IV décoché).
+- **CA-11.2** Un fichier de configuration antérieur, sans ces champs, reste lisible : les valeurs par défaut
+  s'appliquent.
+- **CA-11.3** La clé, le texte saisi et le résultat ne sont **jamais** enregistrés.
 
 ## 3. Cas limites et comportements attendus
 

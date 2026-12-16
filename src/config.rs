@@ -88,10 +88,21 @@ pub struct Config {
     pub zoom: f32,
     #[serde(default)]
     pub window: Option<WindowGeometry>,
+    /// Enrobage `![...]` du résultat au chiffrement. Coché par défaut, comme le format attendu par Mule.
+    #[serde(default = "default_true")]
+    pub wrap_mule_syntax: bool,
+    /// IV aléatoire (`--use-random-iv`). Décoché par défaut : le comportement Mule standard dérive l'IV
+    /// de la clé.
+    #[serde(default)]
+    pub use_random_iv: bool,
 }
 
 fn default_zoom() -> f32 {
     1.0
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Config {
@@ -103,6 +114,8 @@ impl Default for Config {
             theme: AppTheme::Dark,
             zoom: 1.0,
             window: None,
+            wrap_mule_syntax: true,
+            use_random_iv: false,
         }
     }
 }
@@ -279,6 +292,8 @@ mod tests {
             theme: AppTheme::Light,
             zoom: 1.3,
             window: Some(geometry(800.0, 700.0, 120.0, 80.0)),
+            wrap_mule_syntax: false,
+            use_random_iv: true,
             ..Config::default()
         };
 
@@ -329,7 +344,28 @@ mod tests {
         assert_eq!(config.theme, AppTheme::Dark);
         assert_eq!(config.zoom, 1.0);
         assert_eq!(config.window, None);
+        // Absents d'un fichier v1 : valeurs de comportement par défaut.
+        assert!(config.wrap_mule_syntax);
+        assert!(!config.use_random_iv);
         assert_eq!(config.version, CONFIG_VERSION);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn fichier_v2_sans_preferences_de_format() {
+        let dir = temp_dir("v2-sans-options");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"version":2,"engine":"native","theme":"light","zoom":1.0}"#,
+        )
+        .unwrap();
+
+        let (config, warning) = load_from(&path);
+        assert_eq!(warning, None);
+        assert_eq!(config.theme, AppTheme::Light);
+        assert!(config.wrap_mule_syntax, "Format Mule coché par défaut");
+        assert!(!config.use_random_iv, "Random IV décoché par défaut");
         std::fs::remove_dir_all(&dir).ok();
     }
 

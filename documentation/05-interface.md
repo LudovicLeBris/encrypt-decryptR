@@ -29,6 +29,8 @@ paramètres défilent si la fenêtre est trop petite pour tout afficher.
 - Le choix est écrit immédiatement dans le fichier de configuration et restauré au lancement suivant.
 - Il n'y a **pas** de suivi automatique du thème du système : le thème ne change que sur action manuelle.
 - Le basculement ne touche ni aux champs, ni au résultat, ni au moteur, ni au zoom.
+- Les cases **Format Mule `![...]`** et **Random IV** sont, elles aussi, mémorisées (cochée / décochée par
+  défaut) et écrites dès qu'elles changent. La clé, le texte saisi et le résultat ne sont jamais enregistrés.
 
 ## 3. Zoom
 
@@ -90,7 +92,9 @@ caractères visibles. L'indicateur est **informatif** : il ne désactive jamais 
   "jar_path": "/outils/secure-properties-tool.jar",
   "theme": "dark",
   "zoom": 1.0,
-  "window": { "width": 720.0, "height": 680.0, "x": 120.0, "y": 80.0 }
+  "window": { "width": 780.0, "height": 900.0, "x": 120.0, "y": 80.0 },
+  "wrap_mule_syntax": true,
+  "use_random_iv": false
 }
 ```
 

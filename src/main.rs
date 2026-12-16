@@ -144,8 +144,8 @@ impl MuleApp {
             operation: Operation::Encrypt,
             algorithm: Algorithm::Aes,
             mode: CipherMode::Cbc,
-            use_random_iv: false,
-            wrap_mule_syntax: true,
+            use_random_iv: config.use_random_iv,
+            wrap_mule_syntax: config.wrap_mule_syntax,
             show_key: false,
             key: String::new(),
             input: String::new(),
@@ -201,6 +201,8 @@ impl MuleApp {
             theme: self.theme,
             zoom: self.zoom,
             window: self.geometry,
+            wrap_mule_syntax: self.wrap_mule_syntax,
+            use_random_iv: self.use_random_iv,
         };
         self.last_persist = Some(Instant::now());
         if let Err(err) = config::save(&config) {
@@ -606,6 +608,8 @@ impl MuleApp {
     }
 
     fn cipher_section(&mut self, ui: &mut egui::Ui, palette: &Palette) {
+        let options_before = (self.wrap_mule_syntax, self.use_random_iv);
+
         egui::Grid::new("parametres")
             .num_columns(2)
             .spacing([14.0, 8.0])
@@ -674,6 +678,12 @@ impl MuleApp {
                 });
                 ui.end_row();
             });
+
+        // Les deux cases sont des préférences durables : on les écrit dès qu'elles changent, pour qu'elles
+        // survivent même à une fermeture brutale.
+        if (self.wrap_mule_syntax, self.use_random_iv) != options_before {
+            self.persist();
+        }
     }
 
     fn input_section(&mut self, ui: &mut egui::Ui) {
