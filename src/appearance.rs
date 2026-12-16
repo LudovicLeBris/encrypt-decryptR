@@ -234,6 +234,31 @@ pub fn pill(ui: &mut egui::Ui, color: Color32, text: &str, tooltip: Option<&str>
     }
 }
 
+/// Place un groupe de contrôles à droite de la ligne, tout en le déclarant de gauche à droite.
+///
+/// egui ordonne la tabulation selon l'**ordre de création** des widgets. Les conteneurs alignés à droite
+/// (`Layout::right_to_left`) créent donc leurs éléments à rebours de l'ordre visuel, et Tab les parcourt à
+/// l'envers. Ici le groupe est créé normalement (gauche → droite) et simplement repoussé par un espace
+/// dont la largeur est celle mesurée à la frame précédente : l'ordre de tabulation suit l'écran.
+pub fn align_right<R>(
+    ui: &mut egui::Ui,
+    cache_id: egui::Id,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> R {
+    let cached = ui
+        .data(|data| data.get_temp::<f32>(cache_id))
+        .unwrap_or(0.0);
+    let padding = (ui.available_width() - cached).max(0.0);
+    ui.add_space(padding);
+
+    let start_x = ui.cursor().min.x;
+    let result = add(ui);
+    let used = (ui.cursor().min.x - start_x).max(0.0);
+    ui.data_mut(|data| data.insert_temp(cache_id, used));
+
+    result
+}
+
 /// Texte secondaire discret.
 pub fn muted(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(11.0).weak());

@@ -409,7 +409,36 @@ impl MuleApp {
                 ui.heading("encrypt-decryptR")
                     .on_hover_text("Chiffrement des secure properties MuleSoft");
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                // Déclaration gauche → droite (donc tabulation dans le bon sens), placement à droite.
+                appearance::align_right(ui, egui::Id::new("barre_controles"), |ui| {
+                    let factor = ctx.zoom_factor();
+                    let can_zoom_in = factor < config::MAX_ZOOM - 0.001;
+                    let can_zoom_out = factor > config::MIN_ZOOM + 0.001;
+
+                    if ui
+                        .add_enabled(can_zoom_out, egui::Button::new("−"))
+                        .on_hover_text("Réduire l'interface (Ctrl −)")
+                        .clicked()
+                    {
+                        egui::gui_zoom::zoom_out(ctx);
+                    }
+                    if ui
+                        .button(appearance::zoom_label(factor))
+                        .on_hover_text("Revenir à 100 % (Ctrl 0)")
+                        .clicked()
+                    {
+                        ctx.set_zoom_factor(1.0);
+                    }
+                    if ui
+                        .add_enabled(can_zoom_in, egui::Button::new("+"))
+                        .on_hover_text("Agrandir l'interface (Ctrl +)")
+                        .clicked()
+                    {
+                        egui::gui_zoom::zoom_in(ctx);
+                    }
+
+                    ui.separator();
+
                     let next = self.theme.toggled();
                     let hover = format!("Passer en thème {}", next.label().to_lowercase());
                     if ui
@@ -420,34 +449,6 @@ impl MuleApp {
                         self.theme = next;
                         appearance::apply(ctx, self.theme);
                         self.persist();
-                    }
-
-                    ui.separator();
-
-                    let factor = ctx.zoom_factor();
-                    let can_zoom_in = factor < config::MAX_ZOOM - 0.001;
-                    let can_zoom_out = factor > config::MIN_ZOOM + 0.001;
-
-                    if ui
-                        .add_enabled(can_zoom_in, egui::Button::new("+"))
-                        .on_hover_text("Agrandir l'interface (Ctrl +)")
-                        .clicked()
-                    {
-                        egui::gui_zoom::zoom_in(ctx);
-                    }
-                    if ui
-                        .button(appearance::zoom_label(factor))
-                        .on_hover_text("Revenir à 100 % (Ctrl 0)")
-                        .clicked()
-                    {
-                        ctx.set_zoom_factor(1.0);
-                    }
-                    if ui
-                        .add_enabled(can_zoom_out, egui::Button::new("−"))
-                        .on_hover_text("Réduire l'interface (Ctrl −)")
-                        .clicked()
-                    {
-                        egui::gui_zoom::zoom_out(ctx);
                     }
                 });
             });
@@ -500,7 +501,7 @@ impl MuleApp {
             ui.radio_value(&mut self.engine.kind, EngineKind::Native, "Interne");
             ui.radio_value(&mut self.engine.kind, EngineKind::Jar, "JAR MuleSoft");
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            appearance::align_right(ui, egui::Id::new("moteur_etat"), |ui| {
                 let (color, text, tooltip) = self.engine_badge(palette);
                 appearance::pill(ui, color, &text, Some(&tooltip));
             });
@@ -677,13 +678,15 @@ impl MuleApp {
 
     fn input_section(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add_enabled(!self.input.is_empty(), egui::Button::new("Effacer"))
-                    .clicked()
-                {
-                    self.input.clear();
-                }
+            ui.add(
+                egui::Label::new(match self.operation {
+                    Operation::Encrypt => "Texte en clair",
+                    Operation::Decrypt => "Valeur chiffrée (avec ou sans ![...])",
+                })
+                .truncate(),
+            );
+
+            appearance::align_right(ui, egui::Id::new("entree_actions"), |ui| {
                 if ui
                     .add_enabled(!self.busy(), egui::Button::new("Coller"))
                     .on_hover_text("Coller le presse-papier dans le champ")
@@ -691,15 +694,12 @@ impl MuleApp {
                 {
                     self.paste_requested = true;
                 }
-                // Posé après les boutons dans un layout droite→gauche : il occupe la place restante à
-                // gauche et se tronque au lieu de pousser les boutons hors du cadre.
-                ui.add(
-                    egui::Label::new(match self.operation {
-                        Operation::Encrypt => "Texte en clair",
-                        Operation::Decrypt => "Valeur chiffrée (avec ou sans ![...])",
-                    })
-                    .truncate(),
-                );
+                if ui
+                    .add_enabled(!self.input.is_empty(), egui::Button::new("Effacer"))
+                    .clicked()
+                {
+                    self.input.clear();
+                }
             });
         });
 
@@ -784,14 +784,7 @@ impl MuleApp {
                 appearance::muted(ui, &format!("{} caractères", self.output.chars().count()));
             }
 
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .add_enabled(!self.output.is_empty(), egui::Button::new("Effacer"))
-                    .clicked()
-                {
-                    self.output.clear();
-                    self.copied_at = None;
-                }
+            appearance::align_right(ui, egui::Id::new("resultat_actions"), |ui| {
                 let copy_label = if copied { "Copié" } else { "Copier" };
                 if ui
                     .add_enabled(!self.output.is_empty(), egui::Button::new(copy_label))
@@ -799,6 +792,13 @@ impl MuleApp {
                     .clicked()
                 {
                     self.copy_output(ui.ctx());
+                }
+                if ui
+                    .add_enabled(!self.output.is_empty(), egui::Button::new("Effacer"))
+                    .clicked()
+                {
+                    self.output.clear();
+                    self.copied_at = None;
                 }
             });
         });
