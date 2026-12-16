@@ -2,6 +2,20 @@ Outil graphique de chiffrement / déchiffrement des **secure properties MuleSoft
 officiel `secure-properties-tool-j17.jar`, avec un moteur interne qui ne demande aucune JVM et un mode
 optionnel qui délègue le calcul au JAR officiel.
 
+### Nouveautés de la 0.3.1
+
+Correctifs issus de la recette de la 0.3.0 sous Windows et Linux. Aucun changement de calcul.
+
+- **Windows : le moteur JAR fonctionne.** Les chemins rendus par le sélecteur de fichiers (`\\?\C:\…`) sont
+  ramenés à une forme que Java sait lire dans un classpath.
+- **Windows : plus de fenêtre de console** derrière l'application.
+- **Tabulation conforme à l'écran** : `Tab` et `Maj+Tab` parcourent tous les éléments dans l'ordre visuel,
+  zones de saisie comprises. Les boutons momentanément inactifs (« Effacer » sur un champ vide, « Chiffrer »
+  sans clé valide) n'interrompent plus le parcours : ils restent atteignables et simplement atténués.
+- **Cases mémorisées** : « Format Mule `![...]` » et « Random IV » conservent leur état d'un lancement à
+  l'autre. La clé, le texte saisi et le résultat ne sont jamais enregistrés.
+- Compilation sans avertissement avec les compilateurs récents (littéraux `f32` explicites).
+
 ### Nouveautés de la 0.3.0
 
 - **Interface retravaillée** : un écran en blocs titrés (MOTEUR, CHIFFREMENT, ENTRÉE, RÉSULTAT), libellés
