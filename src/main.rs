@@ -1,4 +1,7 @@
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Application purement graphique : sans cet attribut, Windows ouvre une console à côté de la fenêtre,
+// y compris pour un binaire de développement. La sortie standard reste visible quand l'exécutable est
+// lancé depuis un terminal (les handles sont hérités).
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod appearance;
 mod config;
@@ -758,7 +761,7 @@ impl MuleApp {
             ui.add_space(8.0);
             egui::Frame::none()
                 .fill(palette.surface)
-                .stroke(egui::Stroke::new(1.0, palette.error))
+                .stroke(egui::Stroke::new(1.0_f32, palette.error))
                 .rounding(6.0)
                 .inner_margin(egui::Margin::same(8.0))
                 .show(ui, |ui| {
@@ -920,7 +923,7 @@ impl eframe::App for MuleApp {
             ui.painter().hline(
                 handle.x_range(),
                 handle.center().y,
-                egui::Stroke::new(1.0, palette.border),
+                egui::Stroke::new(1.0_f32, palette.border),
             );
 
             if response.dragged() {

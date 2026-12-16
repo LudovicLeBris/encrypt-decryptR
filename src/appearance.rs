@@ -122,7 +122,7 @@ fn visuals(theme: AppTheme) -> egui::Visuals {
     visuals.extreme_bg_color = p.extreme;
     visuals.faint_bg_color = p.faint;
     visuals.selection.bg_fill = p.accent.gamma_multiply(0.35);
-    visuals.selection.stroke = Stroke::new(1.0, p.accent);
+    visuals.selection.stroke = Stroke::new(1.0_f32, p.accent);
 
     for widget in [
         &mut visuals.widgets.noninteractive,
@@ -133,7 +133,7 @@ fn visuals(theme: AppTheme) -> egui::Visuals {
     ] {
         widget.rounding = egui::Rounding::same(6.0);
     }
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, p.border);
     visuals
 }
 
@@ -189,7 +189,7 @@ pub fn section<R>(
 
     egui::Frame::none()
         .fill(p.surface)
-        .stroke(Stroke::new(1.0, p.border))
+        .stroke(Stroke::new(1.0_f32, p.border))
         .rounding(8.0)
         .inner_margin(Margin::same(10.0))
         .show(ui, |ui| {
@@ -209,17 +209,22 @@ pub fn pill(ui: &mut egui::Ui, color: Color32, text: &str, tooltip: Option<&str>
     const GAP: f32 = 6.0;
 
     let font = egui::FontId::proportional(12.0);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text.to_owned(), font, color);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
     let height = galley.size().y.max(DOT);
     let size = egui::vec2(DOT + GAP + galley.size().x, height);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
 
     let painter = ui.painter();
-    painter.circle_filled(egui::pos2(rect.left() + DOT / 2.0, rect.center().y), 4.0, color);
+    painter.circle_filled(
+        egui::pos2(rect.left() + DOT / 2.0, rect.center().y),
+        4.0,
+        color,
+    );
     painter.galley(
-        egui::pos2(rect.left() + DOT + GAP, rect.center().y - galley.size().y / 2.0),
+        egui::pos2(
+            rect.left() + DOT + GAP,
+            rect.center().y - galley.size().y / 2.0,
+        ),
         galley,
         color,
     );
