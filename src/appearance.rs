@@ -259,6 +259,26 @@ pub fn align_right<R>(
     result
 }
 
+/// Bouton d'action dont l'inactivité est **visuelle** et non fonctionnelle.
+///
+/// Un bouton réellement désactivé (`add_enabled(false, …)`) reste inscrit dans la chaîne de tabulation :
+/// egui lui donne le focus, puis le retire aussitôt, ce qui interrompt la navigation clavier. Ici le
+/// bouton est toujours actif — donc toujours atteignable au Tab — mais son libellé est atténué et le clic
+/// est ignoré tant que `active` est faux.
+pub fn action(ui: &mut egui::Ui, label: &str, active: bool, tooltip: Option<&str>) -> bool {
+    let text = if active {
+        RichText::new(label)
+    } else {
+        RichText::new(label).weak()
+    };
+    let response = ui.add(egui::Button::new(text));
+    let response = match tooltip {
+        Some(tooltip) => response.on_hover_text(tooltip),
+        None => response,
+    };
+    response.clicked() && active
+}
+
 /// Texte secondaire discret.
 pub fn muted(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).size(11.0).weak());

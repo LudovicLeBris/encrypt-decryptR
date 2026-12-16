@@ -417,11 +417,12 @@ impl MuleApp {
                     let can_zoom_in = factor < config::MAX_ZOOM - 0.001;
                     let can_zoom_out = factor > config::MIN_ZOOM + 0.001;
 
-                    if ui
-                        .add_enabled(can_zoom_out, egui::Button::new("−"))
-                        .on_hover_text("Réduire l'interface (Ctrl −)")
-                        .clicked()
-                    {
+                    if appearance::action(
+                        ui,
+                        "−",
+                        can_zoom_out,
+                        Some("Réduire l'interface (Ctrl −)"),
+                    ) {
                         egui::gui_zoom::zoom_out(ctx);
                     }
                     if ui
@@ -431,11 +432,12 @@ impl MuleApp {
                     {
                         ctx.set_zoom_factor(1.0);
                     }
-                    if ui
-                        .add_enabled(can_zoom_in, egui::Button::new("+"))
-                        .on_hover_text("Agrandir l'interface (Ctrl +)")
-                        .clicked()
-                    {
+                    if appearance::action(
+                        ui,
+                        "+",
+                        can_zoom_in,
+                        Some("Agrandir l'interface (Ctrl +)"),
+                    ) {
                         egui::gui_zoom::zoom_in(ctx);
                     }
 
@@ -540,25 +542,21 @@ impl MuleApp {
 
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 210.0).max(120.0);
-            ui.add_enabled(
-                false,
+            ui.add(
                 egui::TextEdit::singleline(&mut shown)
+                    .interactive(false)
                     .desired_width(width)
                     .hint_text("aucun fichier sélectionné"),
             );
-            if ui
-                .add_enabled(!self.busy(), egui::Button::new("Choisir le JAR…"))
-                .clicked()
-            {
+            if appearance::action(ui, "Choisir le JAR…", !self.busy(), None) {
                 self.dialog.select_file();
             }
-            if ui
-                .add_enabled(
-                    !self.busy() && self.engine.jar_path.is_some(),
-                    egui::Button::new("Vérifier"),
-                )
-                .clicked()
-            {
+            if appearance::action(
+                ui,
+                "Vérifier",
+                !self.busy() && self.engine.jar_path.is_some(),
+                None,
+            ) {
                 self.start_verification();
             }
         });
@@ -697,17 +695,15 @@ impl MuleApp {
             );
 
             appearance::align_right(ui, egui::Id::new("entree_actions"), |ui| {
-                if ui
-                    .add_enabled(!self.busy(), egui::Button::new("Coller"))
-                    .on_hover_text("Coller le presse-papier dans le champ")
-                    .clicked()
-                {
+                if appearance::action(
+                    ui,
+                    "Coller",
+                    !self.busy(),
+                    Some("Coller le presse-papier dans le champ"),
+                ) {
                     self.paste_requested = true;
                 }
-                if ui
-                    .add_enabled(!self.input.is_empty(), egui::Button::new("Effacer"))
-                    .clicked()
-                {
+                if appearance::action(ui, "Effacer", !self.input.is_empty(), None) {
                     self.input.clear();
                 }
             });
@@ -745,16 +741,17 @@ impl MuleApp {
             }
         };
 
-        let button = egui::Button::new(egui::RichText::new(label).size(15.0))
-            .min_size(egui::vec2(150.0, 34.0));
         let enabled = self.can_run();
-        let response = ui.add_enabled(enabled, button);
-        let response = if enabled {
-            response.on_hover_text("Raccourci : Ctrl+Entrée")
+        // Jamais désactivé au sens d'egui : un bouton désactivé interrompt la chaîne de tabulation.
+        let text = if enabled {
+            egui::RichText::new(label).size(15.0)
         } else {
-            response
+            egui::RichText::new(label).size(15.0).weak()
         };
-        if response.clicked() {
+        let response = ui
+            .add(egui::Button::new(text).min_size(egui::vec2(150.0, 34.0)))
+            .on_hover_text("Raccourci : Ctrl+Entrée");
+        if response.clicked() && enabled {
             self.start_operation();
         }
 
@@ -796,17 +793,15 @@ impl MuleApp {
 
             appearance::align_right(ui, egui::Id::new("resultat_actions"), |ui| {
                 let copy_label = if copied { "Copié" } else { "Copier" };
-                if ui
-                    .add_enabled(!self.output.is_empty(), egui::Button::new(copy_label))
-                    .on_hover_text("Raccourci : Ctrl+Maj+C")
-                    .clicked()
-                {
+                if appearance::action(
+                    ui,
+                    copy_label,
+                    !self.output.is_empty(),
+                    Some("Raccourci : Ctrl+Maj+C"),
+                ) {
                     self.copy_output(ui.ctx());
                 }
-                if ui
-                    .add_enabled(!self.output.is_empty(), egui::Button::new("Effacer"))
-                    .clicked()
-                {
+                if appearance::action(ui, "Effacer", !self.output.is_empty(), None) {
                     self.output.clear();
                     self.copied_at = None;
                 }
@@ -869,6 +864,14 @@ impl eframe::App for MuleApp {
             self.persist();
         }
 
+        self.ui(ctx);
+    }
+}
+
+impl MuleApp {
+    /// Corps de l'interface, séparé de `App::update` pour pouvoir être exercé sans fenêtre dans les tests
+    /// (ordre de tabulation notamment).
+    fn ui(&mut self, ctx: &egui::Context) {
         self.top_bar(ctx);
 
         // La palette est calculée après la barre : une bascule de thème clique dans `top_bar` et doit
@@ -927,8 +930,16 @@ impl eframe::App for MuleApp {
             // au résultat. Elle ne dépend que de la largeur et du contenu, jamais de la hauteur allouée.
             self.params_content_height = params.inner.content_size.y;
 
-            let (handle, response) = ui
-                .allocate_exact_size(egui::vec2(area.width(), RESULT_HANDLE), egui::Sense::drag());
+            // Poignée de redimensionnement uniquement : `focusable: false` pour qu'elle ne capte pas la
+            // tabulation entre le bouton d'action et le résultat.
+            let (handle, response) = ui.allocate_exact_size(
+                egui::vec2(area.width(), RESULT_HANDLE),
+                egui::Sense {
+                    click: false,
+                    drag: true,
+                    focusable: false,
+                },
+            );
             let response = response.on_hover_cursor(egui::CursorIcon::ResizeVertical);
             ui.painter().hline(
                 handle.x_range(),
@@ -949,5 +960,89 @@ impl eframe::App for MuleApp {
                 |ui| self.result_panel(ui, &palette),
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::*;
+
+    fn screen() -> egui::RawInput {
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::pos2(0.0, 0.0),
+                egui::vec2(900.0, 900.0),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn tab() -> egui::RawInput {
+        let mut input = screen();
+        input.events.push(egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        input
+    }
+
+    /// Trace l'ordre de tabulation réel de l'application, sans fenêtre ni serveur d'affichage.
+    fn tabulation() -> Vec<egui::Rect> {
+        let mut app = MuleApp::new(Config::default(), None);
+        let ctx = egui::Context::default();
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+
+        let mut rects = Vec::new();
+        for _ in 0..40 {
+            let _ = ctx.run(tab(), |ctx| app.ui(ctx));
+            if let Some(id) = ctx.memory(|m| m.focused()) {
+                if let Some(response) = ctx.read_response(id) {
+                    eprintln!("focus id={id:?} rect={:?}", response.rect);
+                    rects.push(response.rect);
+                }
+            }
+        }
+        rects
+    }
+
+    #[test]
+    fn tabulation_suit_l_ordre_visuel_de_haut_en_bas() {
+        let rects = tabulation();
+
+        // Un cycle complet : on s'arrête au retour en haut de l'écran.
+        let mut cycle = Vec::new();
+        for rect in &rects {
+            if let Some(previous) = cycle.last() {
+                let previous: &egui::Rect = previous;
+                if rect.top() < previous.top() - 1.0 {
+                    break;
+                }
+            }
+            cycle.push(*rect);
+        }
+
+        // Les zones multilignes (entrée et résultat) et le bouton d'action doivent être atteints.
+        assert!(
+            cycle.iter().any(|r| r.height() > 50.0 && r.top() > 200.0),
+            "la zone de saisie n'est jamais atteinte : {cycle:?}"
+        );
+        assert!(
+            cycle.iter().any(|r| r.height() > 30.0 && r.width() > 140.0),
+            "le bouton d'action n'est jamais atteint : {cycle:?}"
+        );
+        assert!(cycle.len() >= 15, "cycle trop court : {}", cycle.len());
+
+        // Ordre de haut en bas.
+        for paire in cycle.windows(2) {
+            assert!(
+                paire[1].top() >= paire[0].top() - 1.0,
+                "la tabulation remonte dans l'écran : {:.0} → {:.0}",
+                paire[0].top(),
+                paire[1].top()
+            );
+        }
     }
 }

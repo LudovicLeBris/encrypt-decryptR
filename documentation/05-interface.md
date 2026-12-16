@@ -50,6 +50,7 @@ Trois contrôles dans la barre supérieure : `−`, le pourcentage courant (`100
 | `Ctrl+Entrée` (`Cmd+Entrée`) | lance l'opération courante si elle est possible |
 | `Ctrl+Maj+C` (`Cmd+Maj+C`) | copie le résultat non vide |
 | `Ctrl +` / `Ctrl -` / `Ctrl 0` | zoom avant / arrière / 100 % |
+| `Tab` / `Maj+Tab` | élément interactif suivant / précédent, dans l'ordre de l'écran |
 
 `Ctrl+Entrée` est intercepté avant les champs de saisie : il ne produit jamais de saut de ligne dans la
 zone d'entrée.

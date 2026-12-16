@@ -101,6 +101,9 @@ travailler sans lâcher mes mains.*
 - **CA-5.3** Les raccourcis sont rappelés dans l'infobulle des boutons concernés, pas dans un écran d'aide.
 - **CA-5.4** Aucun raccourci ne capture une frappe destinée à un champ de saisie : la saisie de texte dans
   les champs Entrée, Clé et Résultat conserve son comportement natif.
+- **CA-5.5** `Tab` et `Maj+Tab` parcourent **tous** les éléments interactifs dans l'ordre visuel de l'écran,
+  zones de saisie comprises, puis reviennent au début. Aucun bouton inactif (atténué) n'interrompt ce
+  parcours, et la poignée de redimensionnement en est exclue.
 
 ### US-6 — Fenêtre qui s'adapte à mon usage
 
