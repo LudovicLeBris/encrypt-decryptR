@@ -12,6 +12,7 @@
 //! déchiffrement n'accepte pas l'enrobage `![...]`, qui doit donc être retiré avant l'appel.
 
 use crate::crypto::{Algorithm, CipherMode, Operation};
+use crate::i18n::Localizable;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -57,8 +58,9 @@ pub struct JarCall {
     pub use_random_iv: bool,
 }
 
-/// Erreurs d'exécution du moteur JAR. Chaque variante porte un message français ; `detail()` rend la
-/// sortie brute de Java pour l'affichage, sans jamais inclure la clé.
+/// Erreurs d'exécution du moteur JAR. Chaque variante porte une clé de message (voir
+/// [`Localizable`]) ; `detail()` rend la sortie brute de Java pour l'affichage, sans jamais inclure la
+/// clé.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JarError {
     JavaNotFound,
@@ -71,34 +73,6 @@ pub enum JarError {
 }
 
 impl JarError {
-    pub fn message(&self) -> String {
-        match self {
-            Self::JavaNotFound => {
-                "Java introuvable dans le PATH. Installez un JRE 17 et vérifiez le PATH."
-                    .to_string()
-            }
-            Self::JarNotFound(path) => format!("Fichier JAR introuvable : {}", path.display()),
-            Self::JarUnusable(detail) => {
-                if detail.contains("ClassNotFoundException")
-                    || detail.contains("Could not find or load main class")
-                {
-                    "Le fichier choisi ne contient pas la classe com.mulesoft.tools.SecurePropertiesTool : \
-                     ce n'est pas le secure-properties-tool.jar attendu (un autre artefact MuleSoft peut \
-                     porter un nom voisin)."
-                        .to_string()
-                } else {
-                    "Le fichier choisi n'est pas un JAR MuleSoft exploitable.".to_string()
-                }
-            }
-            Self::ToolRejected(_) => "Le JAR a refusé l'opération.".to_string(),
-            Self::EmptyOutput(_) => "Le JAR n'a rendu aucune valeur exploitable.".to_string(),
-            Self::Timeout(secs) => {
-                format!("Le JAR n'a pas rendu la main en {secs} s ; exécution interrompue.")
-            }
-            Self::Spawn(_) => "Impossible de lancer java.".to_string(),
-        }
-    }
-
     pub fn detail(&self) -> Option<&str> {
         match self {
             Self::JarUnusable(detail) | Self::ToolRejected(detail) | Self::EmptyOutput(detail) => {
@@ -109,13 +83,39 @@ impl JarError {
             _ => None,
         }
     }
+}
 
-    /// Message prêt à afficher : traduction française, puis sortie brute de Java.
-    pub fn user_message(&self) -> String {
-        match self.detail() {
-            Some(detail) => format!("{}\n{detail}", self.message()),
-            None => self.message(),
+impl Localizable for JarError {
+    fn key(&self) -> &'static str {
+        match self {
+            Self::JavaNotFound => "error.jar.java_not_found",
+            Self::JarNotFound(_) => "error.jar.not_found",
+            Self::JarUnusable(detail) => {
+                if detail.contains("ClassNotFoundException")
+                    || detail.contains("Could not find or load main class")
+                {
+                    "error.jar.unusable_class"
+                } else {
+                    "error.jar.unusable_generic"
+                }
+            }
+            Self::ToolRejected(_) => "error.jar.rejected",
+            Self::EmptyOutput(_) => "error.jar.empty_output",
+            Self::Timeout(_) => "error.jar.timeout",
+            Self::Spawn(_) => "error.jar.spawn",
         }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::JarNotFound(path) => vec![("path", path.display().to_string())],
+            Self::Timeout(secs) => vec![("secs", secs.to_string())],
+            _ => Vec::new(),
+        }
+    }
+
+    fn detail(&self) -> Option<&str> {
+        JarError::detail(self)
     }
 }
 
@@ -362,6 +362,7 @@ pub fn verify(java: &Path, jar: &Path) -> Result<(), JarError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::i18n::Translator;
 
     fn call(operation: Operation, value: &str, random_iv: bool) -> JarCall {
         JarCall {
@@ -496,7 +497,9 @@ mod tests {
         let result = classify(false, "", stderr);
         assert!(matches!(result, Err(JarError::JarUnusable(_))));
 
-        let message = result.unwrap_err().message();
+        let err = result.unwrap_err();
+        assert_eq!(err.key(), "error.jar.unusable_class");
+        let message = Translator::new(crate::i18n::Language::Fr).error(&err);
         assert!(message.contains("SecurePropertiesTool"));
         assert!(message.contains("secure-properties-tool.jar"));
     }
@@ -510,9 +513,11 @@ mod tests {
     #[test]
     fn message_utilisateur_contient_traduction_et_detail() {
         let err = JarError::ToolRejected("Invalid AES key length: 5 bytes".to_string());
-        let message = err.user_message();
+        let message = Translator::new(crate::i18n::Language::Fr).error(&err);
         assert!(message.starts_with("Le JAR a refusé l'opération."));
         assert!(message.contains("Invalid AES key length: 5 bytes"));
+        let message_en = Translator::new(crate::i18n::Language::En).error(&err);
+        assert!(message_en.starts_with("The JAR rejected the operation."));
     }
 
     #[test]

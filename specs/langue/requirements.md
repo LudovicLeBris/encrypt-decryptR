@@ -149,13 +149,13 @@ cassent pas la mise en page.*
 - Toute nouvelle chaîne ajoutée dans le code doit être ajoutée dans les deux fichiers ; le test de parité
   des clés le signale, pas un outil de vérification des chaînes codées en dur.
 
-## 6. Questions ouvertes (à trancher avant `design.md`)
+## 6. Questions tranchées (2026-12-23, à la validation de la PR #17)
 
-1. Le français reste-t-il la langue par défaut au premier lancement (recommandé, cohérent avec le choix
-   manuel du thème), ou faut-il suivre la locale système une seule fois si aucune config n'existe ?
-2. Format des fichiers de traduction : JSON plat à clés pointées (recommandé, `serde_json` déjà présent)
-   ou TOML (plus lisible, ajoute le crate `toml`) ?
-3. Libellé du sélecteur : liste déroulante `Français` / `English`, ou deux boutons radio, ou un bouton
-   qui bascule (FR ⇄ EN) comme le thème ?
-4. Les messages d'erreur doivent-ils être refactorisés en clés + paramètres **dans cette itération** (plus
-   sûr, déjà prévu par l'itération algorithmes/modes) ou l'itération langue se limite-t-elle à l'UI ?
+1. **Langue par défaut** : le français, premier lancement et repli — pas de suivi de la locale système.
+2. **Format des traductions** : JSON plat à clés pointées (`i18n/fr.json`, `i18n/en.json`), `serde_json`
+   déjà présent, aucune dépendance ajoutée.
+3. **Sélecteur** : liste déroulante avec les deux entrées nommées dans leur langue, `Français` /
+   `English`, dans la barre supérieure.
+4. **Erreurs** : refactorisées en erreurs typées + clés/paramètres **dans cette itération** (contrat
+   CA-3.4/CA-3.5). L'itération langue est traitée **avant** algorithmes/modes : les nouveaux messages de
+   cette dernière seront écrits directement comme clés i18n.

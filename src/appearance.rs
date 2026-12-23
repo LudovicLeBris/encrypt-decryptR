@@ -3,6 +3,7 @@
 //! Aucune règle métier ici : uniquement du rendu et des fonctions pures, testables sans fenêtre.
 
 use crate::config::AppTheme;
+use crate::i18n::Translator;
 use eframe::egui;
 use egui::{Color32, Margin, RichText, Stroke};
 
@@ -51,12 +52,12 @@ pub fn key_status(key: &str) -> KeyStatus {
     }
 }
 
-/// Libellé de l'indicateur de clé.
-pub fn key_label(status: KeyStatus) -> String {
+/// Libellé de l'indicateur de clé, dans la langue active.
+pub fn key_label(status: KeyStatus, translator: &Translator) -> String {
     match status {
-        KeyStatus::Empty => "clé vide".to_string(),
-        KeyStatus::Valid(len) => format!("{len} octets — OK"),
-        KeyStatus::Invalid(len) => format!("{len} octets — taille invalide"),
+        KeyStatus::Empty => translator.t("key.empty"),
+        KeyStatus::Valid(len) => translator.t_args("key.valid", &[("len", &len.to_string())]),
+        KeyStatus::Invalid(len) => translator.t_args("key.invalid", &[("len", &len.to_string())]),
     }
 }
 
@@ -316,11 +317,21 @@ mod tests {
 
     #[test]
     fn libelles_de_cle() {
-        assert_eq!(key_label(KeyStatus::Empty), "clé vide");
-        assert_eq!(key_label(KeyStatus::Valid(24)), "24 octets — OK");
+        use crate::i18n::Language;
+        let fr = Translator::new(Language::Fr);
+        assert_eq!(key_label(KeyStatus::Empty, &fr), "clé vide");
+        assert_eq!(key_label(KeyStatus::Valid(24), &fr), "24 octets — OK");
         assert_eq!(
-            key_label(KeyStatus::Invalid(18)),
+            key_label(KeyStatus::Invalid(18), &fr),
             "18 octets — taille invalide"
+        );
+
+        let en = Translator::new(Language::En);
+        assert_eq!(key_label(KeyStatus::Empty, &en), "empty key");
+        assert_eq!(key_label(KeyStatus::Valid(24), &en), "24 bytes — OK");
+        assert_eq!(
+            key_label(KeyStatus::Invalid(18), &en),
+            "18 bytes — invalid length"
         );
     }
 
