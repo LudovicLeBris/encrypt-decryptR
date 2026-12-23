@@ -204,13 +204,13 @@ pas, sans que l'application panique ni n'affiche de résultat périmé.*
   ou la documentation **[Hypothèse : mention dans l'aide/les infobulles, pas de blocage]**.
 - En mode JAR, les messages d'erreur du JAR restent en anglais (déjà documenté).
 
-## 6. Questions ouvertes (à trancher avant `design.md`)
+## 6. Questions tranchées (2026-12-23) et point restant
 
-1. Les bornes de longueur de clé du tableau US-4 (Blowfish, RC2, DESede) sont-elles confirmées telles
-   quelles, ou à figer après génération de vecteurs par le JAR officiel ?
-2. Faut-il mémoriser le dernier algorithme et le dernier mode utilisés dans `config.json` (comme les cases
-   Format Mule et Random IV), ou les remettre à AES/CBC à chaque lancement ?
-3. L'ordre des entrées dans les listes déroulantes est-il indifférent (proposition : tel que dans les
-   énumérations du JAR : AES, Blowfish, DES, DESede, RC2 / CBC, CFB, ECB, OFB, GCM) ?
-4. Les libellés et messages sont-ils rédigés directement sous forme de clés i18n (itération langue), ou en
-   français d'abord puis migrés ?
+1. **Bornes de longueur de clé** : le tableau de US-4 reste une hypothèse ; il sera figé lors de la
+   génération des vecteurs de référence par le JAR officiel (recette documentée), pas avant.
+2. **Persistance algo/mode** : **non** — le lancement reste sur `AES` + `CBC` ; `config.json` n'est pas
+   modifié par cette itération.
+3. **Ordre des listes** : celui des énumérations du JAR — AES, Blowfish, DES, DESede, RC2 ; CBC, CFB,
+   ECB, OFB, GCM.
+4. **Libellés et messages** : écrits directement sous forme de clés i18n, car l'itération langue est
+   livrée avant (décision du 2026-12-23).
