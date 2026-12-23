@@ -7,17 +7,19 @@ mod appearance;
 mod config;
 mod crypto;
 mod engine;
+mod i18n;
 mod jar;
 
 #[cfg(test)]
 mod integration_tests;
 
 use appearance::{KeyStatus, Palette};
-use config::{AppTheme, Config, EngineKind, WindowGeometry};
+use config::{AppTheme, Config, ConfigError, EngineKind, WindowGeometry};
 use crypto::{Algorithm, CipherMode, Operation};
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use egui_file_dialog::FileDialog;
-use engine::{Engine, Request};
+use engine::{Engine, EngineError, Request};
+use i18n::{Language, Localizable, Translator};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -87,12 +89,42 @@ fn main() -> eframe::Result<()> {
 struct OperationJob {
     operation: Operation,
     wrap: bool,
-    rx: Receiver<Result<String, String>>,
+    rx: Receiver<Result<String, EngineError>>,
 }
 
 /// Vérification de la JVM et du JAR en cours dans un fil de travail.
 struct VerificationJob {
-    rx: Receiver<(Option<PathBuf>, Result<String, String>)>,
+    rx: Receiver<(Option<PathBuf>, Result<String, EngineError>)>,
+}
+
+/// Erreur affichée dans l'interface. Conservée sous forme typée pour être retraduite à chaque rendu
+/// (un changement de langue réaffiche le message dans la nouvelle langue).
+enum UiError {
+    Engine(EngineError),
+    OperationInterrupted,
+}
+
+impl Localizable for UiError {
+    fn key(&self) -> &'static str {
+        match self {
+            Self::Engine(error) => error.key(),
+            Self::OperationInterrupted => "error.ui.operation_interrupted",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::Engine(error) => error.params(),
+            Self::OperationInterrupted => Vec::new(),
+        }
+    }
+
+    fn detail(&self) -> Option<&str> {
+        match self {
+            Self::Engine(error) => error.detail(),
+            Self::OperationInterrupted => None,
+        }
+    }
 }
 
 struct MuleApp {
@@ -105,17 +137,18 @@ struct MuleApp {
     key: String,
     input: String,
     output: String,
-    error: Option<String>,
+    error: Option<UiError>,
 
     engine: Engine,
     /// Vrai seulement après une vérification réussie du JAR et de la JVM.
     verified: bool,
-    verification: Option<Result<String, String>>,
+    verification: Option<Result<String, EngineError>>,
     operation_job: Option<OperationJob>,
     verification_job: Option<VerificationJob>,
-    config_warning: Option<String>,
+    config_warning: Option<ConfigError>,
     dialog: FileDialog,
 
+    translator: Translator,
     theme: AppTheme,
     zoom: f32,
     /// Dernière géométrie observée : mémorisée en continu, écrite seulement à la demande de fermeture.
@@ -133,12 +166,13 @@ struct MuleApp {
 }
 
 impl MuleApp {
-    fn new(config: Config, warning: Option<String>) -> Self {
+    fn new(config: Config, warning: Option<ConfigError>) -> Self {
         let engine = Engine {
             kind: config.engine,
             jar_path: config.jar_path.clone(),
             java: None,
         };
+        let translator = Translator::new(config.language);
 
         let mut app = Self {
             operation: Operation::Encrypt,
@@ -157,7 +191,8 @@ impl MuleApp {
             operation_job: None,
             verification_job: None,
             config_warning: warning,
-            dialog: build_dialog(config.jar_path.as_deref()),
+            dialog: build_dialog(config.jar_path.as_deref(), config.language),
+            translator,
             theme: config.theme,
             zoom: config.zoom,
             geometry: config.window,
@@ -186,6 +221,27 @@ impl MuleApp {
         self.operation_job.is_some() || self.verification_job.is_some()
     }
 
+    /// Texte de la clé `key` dans la langue active.
+    fn t(&self, key: &str) -> String {
+        self.translator.t(key)
+    }
+
+    /// Texte paramétré `{nom}` dans la langue active.
+    fn t_args(&self, key: &str, args: &[(&str, &str)]) -> String {
+        self.translator.t_args(key, args)
+    }
+
+    /// Bascule la langue à chaud : l'interface est retraduite au rendu suivant, le sélecteur de fichier
+    /// est reconstruit avec son titre et son filtre dans la nouvelle langue, le choix est mémorisé.
+    fn set_language(&mut self, language: Language) {
+        if language == self.translator.language() {
+            return;
+        }
+        self.translator.set_language(language);
+        self.dialog = build_dialog(self.engine.jar_path.as_deref(), language);
+        self.persist();
+    }
+
     /// L'opération peut-elle démarrer maintenant ?
     fn can_run(&self) -> bool {
         let jar_ready = self.engine.kind == EngineKind::Native || self.verified;
@@ -203,6 +259,7 @@ impl MuleApp {
             window: self.geometry,
             wrap_mule_syntax: self.wrap_mule_syntax,
             use_random_iv: self.use_random_iv,
+            language: self.translator.language(),
         };
         self.last_persist = Some(Instant::now());
         if let Err(err) = config::save(&config) {
@@ -278,7 +335,7 @@ impl MuleApp {
                     self.error = None;
                 }
                 Ok(Err(err)) => {
-                    self.error = Some(err);
+                    self.error = Some(UiError::Engine(err));
                     self.output.clear();
                 }
                 Err(TryRecvError::Empty) => {
@@ -286,8 +343,7 @@ impl MuleApp {
                     ctx.request_repaint_after(Duration::from_millis(50));
                 }
                 Err(TryRecvError::Disconnected) => {
-                    self.error =
-                        Some("Le calcul s'est interrompu de façon inattendue.".to_string());
+                    self.error = Some(UiError::OperationInterrupted);
                     self.output.clear();
                 }
             }
@@ -299,7 +355,7 @@ impl MuleApp {
                     self.engine.java = java;
                     self.verified = true;
                     self.jar_details_open = false;
-                    self.verification = Some(Ok(format!("Java {version} — JAR vérifié")));
+                    self.verification = Some(Ok(version));
                 }
                 Ok((java, Err(err))) => {
                     self.engine.java = java;
@@ -312,9 +368,7 @@ impl MuleApp {
                 }
                 Err(TryRecvError::Disconnected) => {
                     self.verified = false;
-                    self.verification = Some(Err(
-                        "La vérification s'est interrompue de façon inattendue.".to_string(),
-                    ));
+                    self.verification = Some(Err(EngineError::VerificationInterrupted));
                 }
             }
         }
@@ -406,10 +460,10 @@ impl MuleApp {
                             .rounding(6.0)
                             .sense(egui::Sense::hover()),
                     )
-                    .on_hover_text("encrypt-decryptR — secure properties MuleSoft");
+                    .on_hover_text(self.t("app.icon_tooltip"));
                 }
                 ui.heading("encrypt-decryptR")
-                    .on_hover_text("Chiffrement des secure properties MuleSoft");
+                    .on_hover_text(self.t("app.heading_tooltip"));
 
                 // Déclaration gauche → droite (donc tabulation dans le bon sens), placement à droite.
                 appearance::align_right(ui, egui::Id::new("barre_controles"), |ui| {
@@ -417,42 +471,53 @@ impl MuleApp {
                     let can_zoom_in = factor < config::MAX_ZOOM - 0.001;
                     let can_zoom_out = factor > config::MIN_ZOOM + 0.001;
 
-                    if appearance::action(
-                        ui,
-                        "−",
-                        can_zoom_out,
-                        Some("Réduire l'interface (Ctrl −)"),
-                    ) {
+                    let zoom_out_tip = self.t("topbar.zoom_out");
+                    if appearance::action(ui, "−", can_zoom_out, Some(&zoom_out_tip)) {
                         egui::gui_zoom::zoom_out(ctx);
                     }
                     if ui
                         .button(appearance::zoom_label(factor))
-                        .on_hover_text("Revenir à 100 % (Ctrl 0)")
+                        .on_hover_text(self.t("topbar.zoom_reset"))
                         .clicked()
                     {
                         ctx.set_zoom_factor(1.0);
                     }
-                    if appearance::action(
-                        ui,
-                        "+",
-                        can_zoom_in,
-                        Some("Agrandir l'interface (Ctrl +)"),
-                    ) {
+                    let zoom_in_tip = self.t("topbar.zoom_in");
+                    if appearance::action(ui, "+", can_zoom_in, Some(&zoom_in_tip)) {
                         egui::gui_zoom::zoom_in(ctx);
                     }
 
                     ui.separator();
 
                     let next = self.theme.toggled();
-                    let hover = format!("Passer en thème {}", next.label().to_lowercase());
-                    if ui
-                        .button(format!("Thème : {}", self.theme.label().to_lowercase()))
-                        .on_hover_text(hover)
-                        .clicked()
-                    {
+                    let next_name = self.t(theme_key(next)).to_lowercase();
+                    let hover = self.t_args("topbar.theme_toggle_tooltip", &[("name", &next_name)]);
+                    let current_name = self.t(theme_key(self.theme)).to_lowercase();
+                    let theme_label =
+                        self.t_args("topbar.theme_button", &[("name", &current_name)]);
+                    if ui.button(theme_label).on_hover_text(hover).clicked() {
                         self.theme = next;
                         appearance::apply(ctx, self.theme);
                         self.persist();
+                    }
+
+                    ui.separator();
+
+                    let current = self.translator.language();
+                    let mut selected = current;
+                    egui::ComboBox::from_id_salt("langue")
+                        .selected_text(current.native_label())
+                        .show_ui(ui, |ui| {
+                            for language in Language::ALL {
+                                ui.selectable_value(
+                                    &mut selected,
+                                    language,
+                                    language.native_label(),
+                                );
+                            }
+                        });
+                    if selected != current {
+                        self.set_language(selected);
                     }
                 });
             });
@@ -464,33 +529,37 @@ impl MuleApp {
         match self.engine.kind {
             EngineKind::Native => (
                 palette.muted,
-                "Moteur interne".to_string(),
-                "Aucune dépendance externe : calcul embarqué.".to_string(),
+                self.t("engine.badge.native"),
+                self.t("engine.badge.native_tooltip"),
             ),
             EngineKind::Jar => {
                 if self.verification_job.is_some() {
                     (
                         palette.warn,
-                        "Vérification…".to_string(),
-                        "La JVM et le JAR sont en cours de contrôle.".to_string(),
+                        self.t("engine.badge.verifying"),
+                        self.t("engine.badge.verifying_tooltip"),
                     )
                 } else {
                     match &self.verification {
-                        Some(Ok(message)) => {
-                            (palette.ok, "JAR vérifié".to_string(), message.clone())
-                        }
-                        Some(Err(message)) => {
-                            (palette.error, "JAR en échec".to_string(), message.clone())
-                        }
+                        Some(Ok(version)) => (
+                            palette.ok,
+                            self.t("engine.badge.verified"),
+                            self.t_args("engine.verified_message", &[("version", version)]),
+                        ),
+                        Some(Err(error)) => (
+                            palette.error,
+                            self.t("engine.badge.failed"),
+                            self.translator.error(error),
+                        ),
                         None if self.engine.jar_path.is_none() => (
                             palette.error,
-                            "JAR non choisi".to_string(),
-                            "Sélectionnez le secure-properties-tool.jar officiel.".to_string(),
+                            self.t("engine.badge.no_jar"),
+                            self.t("engine.badge.no_jar_tooltip"),
                         ),
                         None => (
                             palette.warn,
-                            "JAR non vérifié".to_string(),
-                            "Lancez « Vérifier » avant de calculer.".to_string(),
+                            self.t("engine.badge.not_verified"),
+                            self.t("engine.badge.not_verified_tooltip"),
                         ),
                     }
                 }
@@ -500,10 +569,12 @@ impl MuleApp {
 
     fn engine_section(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let before = self.engine.kind;
+        let native_label = self.t("engine.native");
+        let jar_label = self.t("engine.jar");
 
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.engine.kind, EngineKind::Native, "Interne");
-            ui.radio_value(&mut self.engine.kind, EngineKind::Jar, "JAR MuleSoft");
+            ui.radio_value(&mut self.engine.kind, EngineKind::Native, native_label);
+            ui.radio_value(&mut self.engine.kind, EngineKind::Jar, jar_label);
 
             appearance::align_right(ui, egui::Id::new("moteur_etat"), |ui| {
                 let (color, text, tooltip) = self.engine_badge(palette);
@@ -536,24 +607,27 @@ impl MuleApp {
 
         let mut shown = match &self.engine.jar_path {
             Some(path) if path.is_file() => path.display().to_string(),
-            Some(path) => format!("{} (introuvable)", path.display()),
+            Some(path) => self.t_args("jar.path_missing", &[("path", &path.display().to_string())]),
             None => String::new(),
         };
 
+        let choose_label = self.t("jar.choose_button");
+        let verify_label = self.t("jar.verify_button");
+        let hint = self.t("jar.no_file_hint");
         ui.horizontal(|ui| {
             let width = (ui.available_width() - 210.0).max(120.0);
             ui.add(
                 egui::TextEdit::singleline(&mut shown)
                     .interactive(false)
                     .desired_width(width)
-                    .hint_text("aucun fichier sélectionné"),
+                    .hint_text(hint),
             );
-            if appearance::action(ui, "Choisir le JAR…", !self.busy(), None) {
+            if appearance::action(ui, &choose_label, !self.busy(), None) {
                 self.dialog.select_file();
             }
             if appearance::action(
                 ui,
-                "Vérifier",
+                &verify_label,
                 !self.busy() && self.engine.jar_path.is_some(),
                 None,
             ) {
@@ -561,41 +635,32 @@ impl MuleApp {
             }
         });
 
-        let response = egui::CollapsingHeader::new("Détails et prérequis")
+        let details_title = self.t("jar.details_header");
+        let response = egui::CollapsingHeader::new(details_title)
             .open(Some(self.jar_details_open))
             .show(ui, |ui| {
                 if let Some(verification) = &self.verification {
                     match verification {
-                        Ok(message) => {
+                        Ok(version) => {
+                            let message =
+                                self.t_args("engine.verified_message", &[("version", version)]);
                             ui.colored_label(palette.ok, message);
                         }
-                        Err(message) => {
-                            ui.colored_label(palette.error, message);
+                        Err(error) => {
+                            ui.colored_label(palette.error, self.translator.error(error));
                         }
                     }
                     ui.add_space(4.0);
                 }
 
-                appearance::muted(
-                    ui,
-                    "• Java doit être installé et présent dans le PATH (Java 17 recommandé ; \
-                     le JAR historique démarre dès Java 8, la variante -j17 exige Java 17).",
-                );
-                appearance::muted(
-                    ui,
-                    "• Le fichier doit être le secure-properties-tool.jar officiel de MuleSoft, \
-                     pas une archive quelconque.",
-                );
-                appearance::muted(
-                    ui,
-                    "• L'algorithme et le mode sont transmis au JAR ; il valide lui-même la clé \
-                     et ses messages d'erreur sont reproduits tels quels.",
-                );
-                appearance::muted(
-                    ui,
-                    "• La clé apparaît brièvement dans la liste des processus du système pendant \
-                     l'exécution : c'est une limite du JAR, pas de l'outil.",
-                );
+                for key in [
+                    "jar.prereq.java",
+                    "jar.prereq.official",
+                    "jar.prereq.passthrough",
+                    "jar.prereq.key_visible",
+                ] {
+                    appearance::muted(ui, &self.translator.t(key));
+                }
             });
 
         // L'ouverture est pilotée par nous (elle se replie seule après une vérification réussie), donc
@@ -607,19 +672,28 @@ impl MuleApp {
 
     fn cipher_section(&mut self, ui: &mut egui::Ui, palette: &Palette) {
         let options_before = (self.wrap_mule_syntax, self.use_random_iv);
+        let operation_label = self.t("cipher.operation");
+        let algorithm_label = self.t("cipher.algorithm");
+        let mode_label = self.t("cipher.mode");
+        let options_label = self.t("cipher.options");
+        let key_label_text = self.t("cipher.key");
+        let key_hint = self.t("cipher.key_hint_aes");
+        let show_label = self.t("cipher.show_key");
+        let hide_label = self.t("cipher.hide_key");
+        let show_key_tip = self.t("cipher.show_key_tooltip");
 
         egui::Grid::new("parametres")
             .num_columns(2)
             .spacing([14.0, 8.0])
             .show(ui, |ui| {
-                ui.label("Opération");
+                ui.label(operation_label);
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.operation, Operation::Encrypt, "Encrypt");
                     ui.selectable_value(&mut self.operation, Operation::Decrypt, "Decrypt");
                 });
                 ui.end_row();
 
-                ui.label("Algorithme");
+                ui.label(algorithm_label);
                 ui.horizontal(|ui| {
                     egui::ComboBox::from_id_salt("algo_combo")
                         .selected_text(format!("{:?}", self.algorithm).to_uppercase())
@@ -628,7 +702,7 @@ impl MuleApp {
                         });
 
                     ui.add_space(12.0);
-                    ui.label("Mode");
+                    ui.label(mode_label);
                     egui::ComboBox::from_id_salt("mode_combo")
                         .selected_text(format!("{:?}", self.mode).to_uppercase())
                         .show_ui(ui, |ui| {
@@ -637,7 +711,7 @@ impl MuleApp {
                 });
                 ui.end_row();
 
-                ui.label("Options");
+                ui.label(options_label);
                 ui.horizontal(|ui| {
                     ui.checkbox(&mut self.use_random_iv, "Random IV (--use-random-iv)");
                     if self.operation == Operation::Encrypt {
@@ -646,7 +720,7 @@ impl MuleApp {
                 });
                 ui.end_row();
 
-                ui.label("Clé");
+                ui.label(key_label_text);
                 ui.horizontal(|ui| {
                     // Bouton « Afficher » (~80 px) + pastille d'état (~140 px) : on leur réserve la place,
                     // sinon la ligne dépasse la largeur du bloc et rogne le bord droit de la fenêtre.
@@ -655,14 +729,14 @@ impl MuleApp {
                         egui::TextEdit::singleline(&mut self.key)
                             .password(!self.show_key)
                             .desired_width(width)
-                            .hint_text("16, 24 ou 32 caractères pour AES"),
+                            .hint_text(key_hint),
                     );
-                    let label = if self.show_key { "Masquer" } else { "Afficher" };
-                    if ui
-                        .button(label)
-                        .on_hover_text("Révéler ou masquer la clé")
-                        .clicked()
-                    {
+                    let label = if self.show_key {
+                        &hide_label
+                    } else {
+                        &show_label
+                    };
+                    if ui.button(label).on_hover_text(show_key_tip).clicked() {
                         self.show_key = !self.show_key;
                     }
 
@@ -672,7 +746,12 @@ impl MuleApp {
                         KeyStatus::Valid(_) => palette.ok,
                         KeyStatus::Invalid(_) => palette.warn,
                     };
-                    appearance::pill(ui, color, &appearance::key_label(status), None);
+                    appearance::pill(
+                        ui,
+                        color,
+                        &appearance::key_label(status, &self.translator),
+                        None,
+                    );
                 });
                 ui.end_row();
             });
@@ -685,25 +764,22 @@ impl MuleApp {
     }
 
     fn input_section(&mut self, ui: &mut egui::Ui) {
+        let field_label = match self.operation {
+            Operation::Encrypt => self.t("input.label_encrypt"),
+            Operation::Decrypt => self.t("input.label_decrypt"),
+        };
+        let paste_label = self.t("input.paste_button");
+        let paste_tip = self.t("input.paste_tooltip");
+        let clear_label = self.t("input.clear_button");
+
         ui.horizontal(|ui| {
-            ui.add(
-                egui::Label::new(match self.operation {
-                    Operation::Encrypt => "Texte en clair",
-                    Operation::Decrypt => "Valeur chiffrée (avec ou sans ![...])",
-                })
-                .truncate(),
-            );
+            ui.add(egui::Label::new(field_label).truncate());
 
             appearance::align_right(ui, egui::Id::new("entree_actions"), |ui| {
-                if appearance::action(
-                    ui,
-                    "Coller",
-                    !self.busy(),
-                    Some("Coller le presse-papier dans le champ"),
-                ) {
+                if appearance::action(ui, &paste_label, !self.busy(), Some(&paste_tip)) {
                     self.paste_requested = true;
                 }
-                if appearance::action(ui, "Effacer", !self.input.is_empty(), None) {
+                if appearance::action(ui, &clear_label, !self.input.is_empty(), None) {
                     self.input.clear();
                 }
             });
@@ -733,13 +809,14 @@ impl MuleApp {
         ui.add_space(10.0);
 
         let label = if self.operation_job.is_some() {
-            "En cours…"
+            self.t("action.running")
         } else {
             match self.operation {
-                Operation::Encrypt => "Chiffrer",
-                Operation::Decrypt => "Déchiffrer",
+                Operation::Encrypt => self.t("action.encrypt"),
+                Operation::Decrypt => self.t("action.decrypt"),
             }
         };
+        let shortcut_tip = self.t("action.shortcut_tooltip");
 
         let enabled = self.can_run();
         // Jamais désactivé au sens d'egui : un bouton désactivé interrompt la chaîne de tabulation.
@@ -750,7 +827,7 @@ impl MuleApp {
         };
         let response = ui
             .add(egui::Button::new(text).min_size(egui::vec2(150.0, 34.0)))
-            .on_hover_text("Raccourci : Ctrl+Entrée");
+            .on_hover_text(shortcut_tip);
         if response.clicked() && enabled {
             self.start_operation();
         }
@@ -758,13 +835,11 @@ impl MuleApp {
         if self.engine.kind == EngineKind::Jar && !self.verified && self.verification_job.is_none()
         {
             ui.add_space(4.0);
-            appearance::muted(
-                ui,
-                "Vérifiez d'abord la JVM et le JAR pour activer le calcul.",
-            );
+            appearance::muted(ui, &self.t("action.verify_first"));
         }
 
         if let Some(err) = &self.error {
+            let message = self.translator.error(err);
             ui.add_space(8.0);
             egui::Frame::none()
                 .fill(palette.surface)
@@ -773,7 +848,7 @@ impl MuleApp {
                 .inner_margin(egui::Margin::same(8.0))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(egui::RichText::new(err).color(palette.error));
+                    ui.label(egui::RichText::new(message).color(palette.error));
                 });
         }
     }
@@ -785,23 +860,35 @@ impl MuleApp {
             .unwrap_or(false);
 
         ui.add_space(8.0);
+        let title = self.t("result.title");
+        let copy_tip = self.t("result.copy_tooltip");
+        let copy_label = if copied {
+            self.t("result.copied")
+        } else {
+            self.t("result.copy")
+        };
+        let clear_label = self.t("result.clear");
+        let char_count = if self.output.is_empty() {
+            None
+        } else {
+            Some(self.t_args(
+                "result.char_count",
+                &[("count", &self.output.chars().count().to_string())],
+            ))
+        };
+        let hint = self.t("result.hint");
+
         ui.horizontal(|ui| {
-            appearance::title(ui, palette, "Résultat");
-            if !self.output.is_empty() {
-                appearance::muted(ui, &format!("{} caractères", self.output.chars().count()));
+            appearance::title(ui, palette, &title);
+            if let Some(char_count) = &char_count {
+                appearance::muted(ui, char_count);
             }
 
             appearance::align_right(ui, egui::Id::new("resultat_actions"), |ui| {
-                let copy_label = if copied { "Copié" } else { "Copier" };
-                if appearance::action(
-                    ui,
-                    copy_label,
-                    !self.output.is_empty(),
-                    Some("Raccourci : Ctrl+Maj+C"),
-                ) {
+                if appearance::action(ui, &copy_label, !self.output.is_empty(), Some(&copy_tip)) {
                     self.copy_output(ui.ctx());
                 }
-                if appearance::action(ui, "Effacer", !self.output.is_empty(), None) {
+                if appearance::action(ui, &clear_label, !self.output.is_empty(), None) {
                     self.output.clear();
                     self.copied_at = None;
                 }
@@ -814,7 +901,7 @@ impl MuleApp {
             [width, height],
             egui::TextEdit::multiline(&mut self.output)
                 .desired_width(f32::INFINITY)
-                .hint_text("Le résultat s'affiche ici."),
+                .hint_text(hint),
         );
 
         if copied {
@@ -825,18 +912,29 @@ impl MuleApp {
     }
 }
 
-fn build_dialog(jar_path: Option<&Path>) -> FileDialog {
+/// Clé i18n du libellé d'un thème.
+fn theme_key(theme: AppTheme) -> &'static str {
+    match theme {
+        AppTheme::Dark => "theme.dark",
+        AppTheme::Light => "theme.light",
+    }
+}
+
+fn build_dialog(jar_path: Option<&Path>, language: Language) -> FileDialog {
+    let translator = Translator::new(language);
+    let title = translator.t("file_dialog.title");
+    let filter = translator.t("file_dialog.filter_jar");
     let mut dialog = FileDialog::new()
-        .title("Choisir secure-properties-tool.jar")
+        .title(&title)
         .add_file_filter(
-            "Fichiers JAR",
+            &filter,
             Arc::new(|path: &Path| {
                 path.extension()
                     .map(|ext| ext.eq_ignore_ascii_case("jar"))
                     .unwrap_or(false)
             }),
         )
-        .default_file_filter("Fichiers JAR");
+        .default_file_filter(&filter);
 
     if let Some(parent) = jar_path.and_then(|path| path.parent()) {
         if parent.is_dir() {
@@ -880,7 +978,7 @@ impl MuleApp {
 
         egui::CentralPanel::default().show(ctx, |ui| {
             if let Some(warning) = &self.config_warning {
-                ui.colored_label(palette.warn, warning);
+                ui.colored_label(palette.warn, self.translator.error(warning));
             }
 
             // Partage explicite de la hauteur : les paramètres d'un côté, le résultat de l'autre, une
@@ -910,13 +1008,16 @@ impl MuleApp {
                     egui::ScrollArea::vertical()
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            appearance::section(ui, &palette, "MOTEUR", |ui| {
+                            let engine_heading = self.t("section.engine");
+                            appearance::section(ui, &palette, &engine_heading, |ui| {
                                 self.engine_section(ui, &palette)
                             });
-                            appearance::section(ui, &palette, "CHIFFREMENT", |ui| {
+                            let cipher_heading = self.t("section.cipher");
+                            appearance::section(ui, &palette, &cipher_heading, |ui| {
                                 self.cipher_section(ui, &palette)
                             });
-                            appearance::section(ui, &palette, "ENTRÉE", |ui| {
+                            let input_heading = self.t("section.input");
+                            appearance::section(ui, &palette, &input_heading, |ui| {
                                 self.input_section(ui)
                             });
 
@@ -966,6 +1067,11 @@ impl MuleApp {
 #[cfg(test)]
 mod focus_tests {
     use super::*;
+    use std::sync::Mutex;
+
+    /// Les tests qui posent `XDG_CONFIG_HOME` partagent la variable d'environnement du processus :
+    /// ils se sérialisent sur ce verrou pour ne pas écrire dans le dossier l'un de l'autre.
+    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn screen() -> egui::RawInput {
         egui::RawInput {
@@ -1022,6 +1128,7 @@ mod focus_tests {
 
     #[test]
     fn cocher_format_mule_ecrit_le_fichier() {
+        let _garde = ENV_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
         let dir = std::env::temp_dir().join("edr-test-config-memoire");
         std::fs::remove_dir_all(&dir).ok();
         std::fs::create_dir_all(&dir).unwrap();
@@ -1055,6 +1162,39 @@ mod focus_tests {
             contenu.contains("\"wrap_mule_syntax\": false"),
             "la case cochée/décochée n'est pas écrite"
         );
+    }
+
+    #[test]
+    fn bascule_de_langue_ecrit_le_fichier_et_affiche_sans_panique() {
+        let _garde = ENV_LOCK.lock().unwrap_or_else(|poison| poison.into_inner());
+        let dir = std::env::temp_dir().join("edr-test-config-langue");
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        std::env::set_var("XDG_CONFIG_HOME", &dir);
+
+        let mut app = MuleApp::new(Config::default(), None);
+        assert_eq!(app.translator.language(), Language::Fr);
+        let ctx = egui::Context::default();
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+
+        app.set_language(Language::En);
+        assert_eq!(app.translator.language(), Language::En);
+        assert_eq!(app.t("cipher.key"), "Key");
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+
+        let chemin = dir.join("encrypt-decryptR").join("config.json");
+        let contenu = std::fs::read_to_string(&chemin)
+            .unwrap_or_else(|e| panic!("fichier absent ({}): {e}", chemin.display()));
+        assert!(
+            contenu.contains("\"language\": \"en\""),
+            "la langue n'est pas écrite : {contenu}"
+        );
+
+        app.set_language(Language::Fr);
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+        let contenu = std::fs::read_to_string(&chemin).unwrap();
+        assert!(contenu.contains("\"language\": \"fr\""));
+        assert_eq!(app.t("cipher.key"), "Clé");
     }
 
     #[test]

@@ -3,13 +3,14 @@
 //! Le fichier ne contient que des préférences d'affichage et le moteur de calcul : aucune clé, aucun texte
 //! saisi par l'utilisateur, aucun résultat n'y est jamais écrit.
 
+use crate::i18n::{self, Language, Localizable};
 use crate::jar;
 use serde::{Deserialize, Serialize};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 /// Version du schéma écrite sur disque.
-pub const CONFIG_VERSION: u32 = 2;
+pub const CONFIG_VERSION: u32 = 3;
 
 /// Bornes du facteur de zoom de l'interface.
 pub const MIN_ZOOM: f32 = 0.2;
@@ -52,14 +53,6 @@ impl AppTheme {
             Self::Light => Self::Dark,
         }
     }
-
-    /// Libellé du thème actif.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Dark => "Sombre",
-            Self::Light => "Clair",
-        }
-    }
 }
 
 /// Taille et position de la fenêtre, en points egui.
@@ -95,6 +88,9 @@ pub struct Config {
     /// de la clé.
     #[serde(default)]
     pub use_random_iv: bool,
+    /// Langue de l'interface. Absente d'un fichier v2 ou d'une valeur inconnue → français.
+    #[serde(default, deserialize_with = "i18n::deserialize_language")]
+    pub language: Language,
 }
 
 fn default_zoom() -> f32 {
@@ -116,6 +112,7 @@ impl Default for Config {
             window: None,
             wrap_mule_syntax: true,
             use_random_iv: false,
+            language: Language::Fr,
         }
     }
 }
@@ -171,6 +168,54 @@ pub fn sanitize_geometry(geometry: Option<WindowGeometry>) -> Option<WindowGeome
     })
 }
 
+/// Erreurs de lecture et d'enregistrement de la configuration. Utilisées comme avertissement au
+/// chargement et comme erreur d'écriture, avec les mêmes messages localisés.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfigError {
+    NoConfigDirLoad,
+    NoConfigDirSave,
+    ReadFailed(String),
+    InvalidJson(String),
+    UnknownVersion,
+    InvalidPath(String),
+    CreateDir { path: String, detail: String },
+    Serialize(String),
+    Write { path: String, detail: String },
+    Rename { path: String, detail: String },
+}
+
+impl Localizable for ConfigError {
+    fn key(&self) -> &'static str {
+        match self {
+            Self::NoConfigDirLoad => "error.config.no_config_dir_load",
+            Self::NoConfigDirSave => "error.config.no_config_dir_save",
+            Self::ReadFailed(_) => "error.config.read_failed",
+            Self::InvalidJson(_) => "error.config.invalid_json",
+            Self::UnknownVersion => "error.config.unknown_version",
+            Self::InvalidPath(_) => "error.config.invalid_path",
+            Self::CreateDir { .. } => "error.config.create_dir",
+            Self::Serialize(_) => "error.config.serialize",
+            Self::Write { .. } => "error.config.write",
+            Self::Rename { .. } => "error.config.rename",
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::ReadFailed(detail) | Self::InvalidJson(detail) | Self::Serialize(detail) => {
+                vec![("detail", detail.clone())]
+            }
+            Self::InvalidPath(path) => vec![("path", path.clone())],
+            Self::CreateDir { path, detail }
+            | Self::Write { path, detail }
+            | Self::Rename { path, detail } => {
+                vec![("path", path.clone()), ("detail", detail.clone())]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// Emplacement du fichier de configuration pour la plateforme courante.
 pub fn config_path() -> Option<PathBuf> {
     dirs::config_dir().map(|dir| dir.join("encrypt-decryptR").join("config.json"))
@@ -178,17 +223,14 @@ pub fn config_path() -> Option<PathBuf> {
 
 /// Charge la configuration sans jamais échouer : en cas de fichier absent, illisible ou invalide, les
 /// valeurs par défaut sont retournées avec un avertissement destiné à l'interface.
-pub fn load() -> (Config, Option<String>) {
+pub fn load() -> (Config, Option<ConfigError>) {
     match config_path() {
         Some(path) => load_from(&path),
-        None => (
-            Config::default(),
-            Some("Dossier de configuration introuvable : réglages non mémorisés.".to_string()),
-        ),
+        None => (Config::default(), Some(ConfigError::NoConfigDirLoad)),
     }
 }
 
-pub fn load_from(path: &Path) -> (Config, Option<String>) {
+pub fn load_from(path: &Path) -> (Config, Option<ConfigError>) {
     if !path.exists() {
         return (Config::default(), None);
     }
@@ -198,17 +240,17 @@ pub fn load_from(path: &Path) -> (Config, Option<String>) {
         Err(err) => {
             return (
                 Config::default(),
-                Some(format!(
-                    "Configuration illisible ({err}) : réglages par défaut."
-                )),
+                Some(ConfigError::ReadFailed(err.to_string())),
             )
         }
     };
 
     match serde_json::from_str::<Config>(&raw) {
-        // Un fichier de version 1 ne contient ni thème, ni zoom, ni géométrie : les valeurs par défaut
-        // prennent le relais, sans perte du moteur ni du chemin du JAR.
-        Ok(mut config) if config.version == 1 || config.version == CONFIG_VERSION => {
+        // Un fichier de version 1 ou 2 ne contient pas tous les champs : les valeurs par défaut prennent
+        // le relais, sans perte du moteur, du chemin du JAR, du thème ou des cases.
+        Ok(mut config)
+            if config.version == 1 || config.version == 2 || config.version == CONFIG_VERSION =>
+        {
             config.version = CONFIG_VERSION;
             config.zoom = sanitize_zoom(config.zoom);
             config.window = sanitize_geometry(config.window);
@@ -216,46 +258,50 @@ pub fn load_from(path: &Path) -> (Config, Option<String>) {
             config.jar_path = config.jar_path.as_deref().map(jar::normalize_jar_path);
             (config, None)
         }
-        Ok(_) => (
-            Config::default(),
-            Some("Configuration d'une version inconnue : réglages par défaut.".to_string()),
-        ),
+        Ok(_) => (Config::default(), Some(ConfigError::UnknownVersion)),
         Err(err) => (
             Config::default(),
-            Some(format!(
-                "Configuration invalide ({err}) : réglages par défaut."
-            )),
+            Some(ConfigError::InvalidJson(err.to_string())),
         ),
     }
 }
 
 /// Enregistre la configuration de façon atomique : écriture dans un fichier temporaire du même dossier,
 /// puis renommage. Un arrêt brutal laisse donc toujours un fichier complet.
-pub fn save(config: &Config) -> Result<(), String> {
-    let path = config_path().ok_or_else(|| {
-        "Dossier de configuration introuvable : réglage non enregistré.".to_string()
-    })?;
+pub fn save(config: &Config) -> Result<(), ConfigError> {
+    let path = config_path().ok_or(ConfigError::NoConfigDirSave)?;
     save_to(config, &path)
 }
 
-pub fn save_to(config: &Config, path: &Path) -> Result<(), String> {
+pub fn save_to(config: &Config, path: &Path) -> Result<(), ConfigError> {
     let dir = path
         .parent()
-        .ok_or_else(|| format!("Chemin de configuration invalide : {}", path.display()))?;
-    std::fs::create_dir_all(dir).map_err(|e| format!("Impossible de créer {dir:?} : {e}"))?;
+        .ok_or_else(|| ConfigError::InvalidPath(path.display().to_string()))?;
+    std::fs::create_dir_all(dir).map_err(|err| ConfigError::CreateDir {
+        path: dir.display().to_string(),
+        detail: err.to_string(),
+    })?;
 
     let json = serde_json::to_string_pretty(config)
-        .map_err(|e| format!("Sérialisation des réglages impossible : {e}"))?;
+        .map_err(|err| ConfigError::Serialize(err.to_string()))?;
 
     let tmp = path.with_extension("json.tmp");
     {
-        let mut file = std::fs::File::create(&tmp)
-            .map_err(|e| format!("Impossible d'écrire {tmp:?} : {e}"))?;
+        let mut file = std::fs::File::create(&tmp).map_err(|err| ConfigError::Write {
+            path: tmp.display().to_string(),
+            detail: err.to_string(),
+        })?;
         file.write_all(json.as_bytes())
-            .map_err(|e| format!("Impossible d'écrire {tmp:?} : {e}"))?;
+            .map_err(|err| ConfigError::Write {
+                path: tmp.display().to_string(),
+                detail: err.to_string(),
+            })?;
         file.sync_all().ok();
     }
-    std::fs::rename(&tmp, path).map_err(|e| format!("Impossible de remplacer {path:?} : {e}"))
+    std::fs::rename(&tmp, path).map_err(|err| ConfigError::Rename {
+        path: path.display().to_string(),
+        detail: err.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -294,6 +340,7 @@ mod tests {
             window: Some(geometry(800.0, 700.0, 120.0, 80.0)),
             wrap_mule_syntax: false,
             use_random_iv: true,
+            language: Language::En,
             ..Config::default()
         };
 
@@ -366,6 +413,65 @@ mod tests {
         assert_eq!(config.theme, AppTheme::Light);
         assert!(config.wrap_mule_syntax, "Format Mule coché par défaut");
         assert!(!config.use_random_iv, "Random IV décoché par défaut");
+        assert_eq!(config.language, Language::Fr, "langue par défaut");
+        assert_eq!(config.version, CONFIG_VERSION);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn aller_retour_v3_conserve_la_langue() {
+        let dir = temp_dir("v3-langue");
+        let path = dir.join("config.json");
+        let config = Config {
+            language: Language::En,
+            ..Config::default()
+        };
+        save_to(&config, &path).unwrap();
+
+        let written = std::fs::read_to_string(&path).unwrap();
+        assert!(written.contains("\"language\": \"en\""), "{written}");
+
+        let (loaded, warning) = load_from(&path);
+        assert_eq!(warning, None);
+        assert_eq!(loaded.language, Language::En);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn langue_inconnue_retombe_sur_francais_sans_perte() {
+        let dir = temp_dir("langue-inconnue");
+        let path = dir.join("config.json");
+        std::fs::write(
+            &path,
+            r#"{"version":3,"engine":"jar","jar_path":"/tmp/x.jar","theme":"light","zoom":1.2,"language":"de"}"#,
+        )
+        .unwrap();
+
+        let (config, warning) = load_from(&path);
+        assert_eq!(warning, None, "aucune erreur pour une langue inconnue");
+        assert_eq!(config.language, Language::Fr);
+        assert_eq!(config.engine, EngineKind::Jar);
+        assert_eq!(config.jar_path, Some(PathBuf::from("/tmp/x.jar")));
+        assert_eq!(config.theme, AppTheme::Light);
+        assert_eq!(config.zoom, 1.2);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn fichier_v1_et_v2_restent_lisibles_avec_le_theme_et_la_langue() {
+        let dir = temp_dir("v1-v2");
+        for raw in [
+            r#"{"version":1,"engine":"jar","jar_path":"/tmp/x.jar"}"#,
+            r#"{"version":2,"engine":"jar","jar_path":"/tmp/x.jar","theme":"light","wrap_mule_syntax":false}"#,
+        ] {
+            let path = dir.join("config.json");
+            std::fs::write(&path, raw).unwrap();
+            let (config, warning) = load_from(&path);
+            assert_eq!(warning, None, "{raw}");
+            assert_eq!(config.version, CONFIG_VERSION);
+            assert_eq!(config.language, Language::Fr);
+            assert_eq!(config.engine, EngineKind::Jar);
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -458,7 +564,6 @@ mod tests {
         assert_eq!(AppTheme::Dark.toggled(), AppTheme::Light);
         assert_eq!(AppTheme::Light.toggled(), AppTheme::Dark);
         assert_eq!(AppTheme::default(), AppTheme::Dark);
-        assert_eq!(AppTheme::Dark.label(), "Sombre");
         let json = serde_json::to_string(&AppTheme::Light).unwrap();
         assert_eq!(json, "\"light\"");
         assert_eq!(Config::default().theme, AppTheme::Dark);
@@ -485,6 +590,7 @@ mod tests {
         assert!(written.contains("jar_path"));
         assert!(written.contains("\"theme\""));
         assert!(written.contains("\"zoom\""));
+        assert!(written.contains("\"language\": \"fr\""));
         std::fs::remove_dir_all(&dir).ok();
     }
 

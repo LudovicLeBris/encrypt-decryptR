@@ -5,9 +5,66 @@
 //! **sans** enrobage Mule ; l'enrobage est appliqué une seule fois, ici, pour ne jamais produire `![[...]]`.
 
 use crate::config::EngineKind;
-use crate::crypto::{self, Algorithm, CipherMode, Operation};
+use crate::crypto::{self, Algorithm, CipherMode, CryptoError, Operation};
+use crate::i18n::Localizable;
 use crate::jar::{self, JarCall, JarError};
 use std::path::{Path, PathBuf};
+
+/// Erreurs de la façade des moteurs : erreurs propres au mode JAR et erreurs des modules sous-jacents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EngineError {
+    NoJarSelected,
+    JarFileMissing(PathBuf),
+    JavaNotVerified,
+    JavaVersionUnreadable,
+    /// Le fil de vérification s'est arrêté sans rendre de résultat.
+    VerificationInterrupted,
+    Crypto(CryptoError),
+    Jar(JarError),
+}
+
+impl From<CryptoError> for EngineError {
+    fn from(error: CryptoError) -> Self {
+        Self::Crypto(error)
+    }
+}
+
+impl From<JarError> for EngineError {
+    fn from(error: JarError) -> Self {
+        Self::Jar(error)
+    }
+}
+
+impl Localizable for EngineError {
+    fn key(&self) -> &'static str {
+        match self {
+            Self::NoJarSelected => "error.engine.no_jar_selected",
+            Self::JarFileMissing(_) => "error.engine.jar_file_missing",
+            Self::JavaNotVerified => "error.engine.java_not_verified",
+            Self::JavaVersionUnreadable => "error.engine.java_version_unreadable",
+            Self::VerificationInterrupted => "error.ui.verification_interrupted",
+            Self::Crypto(error) => error.key(),
+            Self::Jar(error) => error.key(),
+        }
+    }
+
+    fn params(&self) -> Vec<(&'static str, String)> {
+        match self {
+            Self::JarFileMissing(path) => vec![("path", path.display().to_string())],
+            Self::Crypto(error) => error.params(),
+            Self::Jar(error) => error.params(),
+            _ => Vec::new(),
+        }
+    }
+
+    fn detail(&self) -> Option<&str> {
+        match self {
+            Self::Crypto(error) => error.detail(),
+            Self::Jar(error) => error.detail(),
+            _ => None,
+        }
+    }
+}
 
 /// Paramètres d'une opération, indépendants du moteur.
 #[derive(Debug, Clone)]
@@ -30,7 +87,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn process(&self, request: &Request) -> Result<String, String> {
+    pub fn process(&self, request: &Request) -> Result<String, EngineError> {
         match self.kind {
             EngineKind::Native => crypto::process(
                 request.operation,
@@ -39,22 +96,18 @@ impl Engine {
                 &request.key,
                 &request.input,
                 request.use_random_iv,
-            ),
+            )
+            .map_err(EngineError::from),
             EngineKind::Jar => self.process_via_jar(request),
         }
     }
 
-    fn process_via_jar(&self, request: &Request) -> Result<String, String> {
-        let jar_path = self.jar_path.as_ref().ok_or_else(|| {
-            "Aucun JAR sélectionné : choisissez le fichier secure-properties-tool.jar.".to_string()
-        })?;
+    fn process_via_jar(&self, request: &Request) -> Result<String, EngineError> {
+        let jar_path = self.jar_path.as_ref().ok_or(EngineError::NoJarSelected)?;
         if !jar_path.is_file() {
-            return Err(JarError::JarNotFound(jar_path.clone()).user_message());
+            return Err(EngineError::JarFileMissing(jar_path.clone()));
         }
-        let java = self.java.as_ref().ok_or_else(|| {
-            "Java n'a pas été vérifié : utilisez le bouton « Vérifier » avant de lancer l'opération."
-                .to_string()
-        })?;
+        let java = self.java.as_ref().ok_or(EngineError::JavaNotVerified)?;
 
         let call = JarCall {
             jar: jar_path.clone(),
@@ -66,21 +119,17 @@ impl Engine {
             use_random_iv: request.use_random_iv,
         };
 
-        jar::execute(java, &call, jar::DEFAULT_TIMEOUT).map_err(|err| err.user_message())
+        jar::execute(java, &call, jar::DEFAULT_TIMEOUT).map_err(EngineError::from)
     }
 
     /// Vérifie la JVM et le JAR ; en cas de succès, mémorise le binaire `java` pour les opérations.
-    pub fn verify(&mut self) -> Result<String, String> {
-        let jar_path = self
-            .jar_path
-            .clone()
-            .ok_or_else(|| "Aucun JAR sélectionné : choisissez d'abord un fichier.".to_string())?;
+    pub fn verify(&mut self) -> Result<String, EngineError> {
+        let jar_path = self.jar_path.clone().ok_or(EngineError::NoJarSelected)?;
 
-        let java = jar::detect_java().ok_or_else(|| JarError::JavaNotFound.user_message())?;
-        let version = jar::java_version(&java)
-            .ok_or_else(|| "Version de Java illisible : vérifiez l'installation.".to_string())?;
+        let java = jar::detect_java().ok_or(JarError::JavaNotFound)?;
+        let version = jar::java_version(&java).ok_or(EngineError::JavaVersionUnreadable)?;
 
-        jar::verify(&java, &jar_path).map_err(|err| err.user_message())?;
+        jar::verify(&java, &jar_path)?;
 
         self.java = Some(java);
         Ok(version)
@@ -186,7 +235,7 @@ mod tests {
                 false,
             ))
             .unwrap_err();
-        assert!(err.contains("Aucun JAR sélectionné"));
+        assert_eq!(err, EngineError::NoJarSelected);
     }
 
     #[test]
@@ -206,6 +255,6 @@ mod tests {
                 false,
             ))
             .unwrap_err();
-        assert!(err.contains("Vérifier"));
+        assert_eq!(err, EngineError::JavaNotVerified);
     }
 }

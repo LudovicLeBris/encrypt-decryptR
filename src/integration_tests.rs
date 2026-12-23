@@ -12,7 +12,8 @@
 
 use crate::config::EngineKind;
 use crate::crypto::{Algorithm, CipherMode, Operation};
-use crate::engine::{Engine, Request};
+use crate::engine::{Engine, EngineError, Request};
+use crate::jar::JarError;
 use std::path::PathBuf;
 
 /// Environnement de test, ou `None` quand la machine ne permet pas de l'exécuter.
@@ -219,11 +220,15 @@ fn erreurs_du_jar_remontees_en_clair() {
     let cle_courte = via_jar
         .process(&request(Operation::Encrypt, "court", "secret", false))
         .unwrap_err();
-    assert!(cle_courte.contains("refusé"), "message : {cle_courte}");
-    assert!(
-        cle_courte.contains("Invalid AES key length"),
-        "détail : {cle_courte}"
-    );
+    match &cle_courte {
+        EngineError::Jar(JarError::ToolRejected(detail)) => {
+            assert!(
+                detail.contains("Invalid AES key length"),
+                "détail : {detail}"
+            );
+        }
+        other => panic!("attendu ToolRejected, obtenu {other:?}"),
+    }
 
     let mauvaise_cle = via_jar
         .process(&request(
@@ -233,7 +238,10 @@ fn erreurs_du_jar_remontees_en_clair() {
             false,
         ))
         .unwrap_err();
-    assert!(mauvaise_cle.contains("refusé"), "message : {mauvaise_cle}");
+    assert!(
+        matches!(mauvaise_cle, EngineError::Jar(JarError::ToolRejected(_))),
+        "message : {mauvaise_cle:?}"
+    );
 }
 
 /// Un chemin de JAR absent est signalé avant tout lancement de JVM.
@@ -242,7 +250,7 @@ fn jar_absent_signale() {
     let jar = PathBuf::from("/introuvable/secure-properties-tool.jar");
     let engine = Engine {
         kind: EngineKind::Jar,
-        jar_path: Some(jar),
+        jar_path: Some(jar.clone()),
         java: crate::jar::detect_java(),
     };
 
@@ -254,5 +262,5 @@ fn jar_absent_signale() {
             false,
         ))
         .unwrap_err();
-    assert!(err.contains("introuvable"), "message : {err}");
+    assert_eq!(err, EngineError::JarFileMissing(jar));
 }
