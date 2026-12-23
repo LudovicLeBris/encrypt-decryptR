@@ -92,8 +92,8 @@ Mule pour chaque mode, afin que mes valeurs soient interchangeables avec le runt
 pas le découvrir par un message d'erreur.*
 
 - **CA-4.1** L'indication « Clé (N octets) » comptabilise toujours des octets UTF-8. Les tailles jugées
-  valides dépendent de l'algorithme choisi, selon le tableau ci-dessous **[Hypothèse — bornes à confirmer
-  par la recette contre le JAR lors de la conception]** :
+  valides dépendent de l'algorithme choisi, selon le tableau ci-dessous **(bornes confirmées contre le
+  JAR lors de la recette)** :
 
   | Algorithme | Tailles de clé acceptées (octets) | Taille de bloc | IV (hors GCM) |
   |---|---|---|---|
@@ -103,15 +103,21 @@ pas le découvrir par un message d'erreur.*
   | DESede | 24 | 8 | 8 |
   | RC2 | 5 à 128 | 8 | 8 |
 
+  *Écart connu : le JAR accepte aussi les clés Blowfish de 1 à 3 octets (provider interne), que le moteur
+  interne refuse (minimum 4 octets imposé par la bibliothèque RustCrypto) ; le mode JAR reste disponible
+  pour ces clés.*
+
 - **CA-4.2** Le texte d'aide du champ clé vide s'adapte à l'algorithme : « 16, 24 ou 32 caractères pour
   AES » pour AES, « 8 caractères pour DES », « 24 caractères pour DESede », « 4 à 56 caractères pour
   Blowfish », « 5 à 128 caractères pour RC2 » (formulations à figer en design).
 - **CA-4.3** L'indicateur reste **purement informatif** : il ne bloque jamais le lancement de l'opération.
   Le moteur interne ou, en mode JAR, le JAR lui-même restent seuls juges de la validité de la clé.
-- **CA-4.4** Une clé plus courte que la taille de bloc alors que l'IV dérivé de la clé est requis (mode
-  hors ECB/GCM, Random IV décoché) produit une erreur explicite indiquant la longueur reçue et la longueur
-  attendue, avant toute tentative de calcul.
-- **CA-4.5** La règle CSS « AES » codée en dur dans les libellés actuels (« pour AES », messages d'erreur
+- **CA-4.4** L'IV dérivé de la clé est `Arrays.copyOf(clé, taille de bloc)` : premiers octets de la clé,
+  complétés par des zéros si la clé est plus courte qu'un bloc. Une clé valide pour l'algorithme mais plus
+  courte qu'un bloc (RC2 5 à 7 octets en CBC, CFB ou OFB sans Random IV) n'est donc **pas** refusée : elle
+  produit le même résultat que le JAR. *(Corrigé après recette contre le JAR : l'hypothèse initiale d'une
+  erreur explicite était fausse.)*
+- **CA-4.5** La mention « AES » codée en dur dans les libellés actuels (« pour AES », messages d'erreur
   « La clé AES doit faire… ») est remplacée par un libellé/message paramétré par l'algorithme.
 
 ### US-5 — Parité octet pour octet avec le JAR sur toutes les combinaisons
