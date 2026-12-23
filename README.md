@@ -1,11 +1,10 @@
 # encrypt-decryptR
 
-Outil graphique de chiffrement / déchiffrement des **secure properties MuleSoft**, en remplacement du
-JAR officiel `secure-properties-tool-j17.jar`.
+Outil graphique de chiffrement / déchiffrement des **secure properties MuleSoft** (AES/CBC aujourd'hui).
 
 Rust + [egui/eframe](https://github.com/emilk/egui). Deux moteurs de calcul : une implémentation Rust
-embarquée (aucune JVM, aucun accès réseau) et, en option, l'exécution du **JAR officiel MuleSoft** par une
-JVM locale pour recouper les valeurs avec le runtime de référence.
+embarquée (aucune JVM, aucun accès réseau) et, en option, l'exécution du **JAR officiel MuleSoft**
+(`secure-properties-tool.jar`) par une JVM locale pour recouper les valeurs avec le runtime de référence.
 
 [![build](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/LudovicLeBris/encrypt-decryptR/actions/workflows/build.yml)
 
@@ -66,8 +65,9 @@ Détails et limites : [`documentation/05-interface.md`](documentation/05-interfa
 Pour garantir la conformité avec le runtime d'un projet, l'outil peut déléguer le calcul au JAR officiel.
 
 1. Cocher le moteur **JAR MuleSoft**.
-2. Cliquer sur **Choisir le JAR…** et désigner `secure-properties-tool.jar`. La vérification se lance
-   automatiquement et affiche la version de Java détectée.
+2. Cliquer sur **Choisir le JAR…** et désigner `secure-properties-tool.jar`
+   ([téléchargement officiel MuleSoft](https://docs.mulesoft.com/mule-runtime/latest/_attachments/secure-properties-tool.jar)).
+   La vérification se lance automatiquement et affiche la version de Java détectée.
 3. Chiffrer ou déchiffrer normalement : l'écran ne change pas.
 
 Prérequis : Java installé **et présent dans le PATH** (Java 17 recommandé ; le JAR historique démarre dès
