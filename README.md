@@ -94,6 +94,8 @@ Dépendances directes (versions figées par `Cargo.lock`, toutes sous licence pe
 | `serde`, `serde_json` | configuration et fichiers de langue |
 | `dirs` | dossier de configuration standard du système |
 | `image` | icône embarquée dans le binaire |
+| `ureq` | vérification manuelle des mises à jour (HTTPS, TLS `rustls` embarqué) |
+| `webbrowser` | ouverture des liens (dépôt, release) dans le navigateur par défaut |
 
 Aucune bibliothèque système n'est requise pour le moteur interne ; seule la détection des dépendances
 transitives et le fichier `Cargo.lock` font foi (`cargo tree`).

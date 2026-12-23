@@ -3,16 +3,19 @@
 // lancé depuis un terminal (les handles sont hérités).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod about;
 mod appearance;
 mod config;
 mod crypto;
 mod engine;
 mod i18n;
 mod jar;
+mod update;
 
 #[cfg(test)]
 mod integration_tests;
 
+use about::{AboutAction, AboutView};
 use appearance::{KeyStatus, Palette};
 use config::{AppTheme, Config, ConfigError, EngineKind, WindowGeometry};
 use crypto::{Algorithm, CipherMode, Operation};
@@ -24,6 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use update::{UpdateError, UpdateOutcome};
 
 const DEFAULT_SIZE: [f32; 2] = [780.0, 900.0];
 const MIN_SIZE: [f32; 2] = [600.0, 560.0];
@@ -97,6 +101,17 @@ struct VerificationJob {
     rx: Receiver<(Option<PathBuf>, Result<String, EngineError>)>,
 }
 
+/// Vérification de version en cours dans un fil de travail.
+struct UpdateJob {
+    rx: Receiver<Result<UpdateOutcome, UpdateError>>,
+}
+
+/// État affiché par la fenêtre « À propos » pendant la vérification de version.
+enum UpdateUiState {
+    Checking,
+    Done(Result<UpdateOutcome, UpdateError>),
+}
+
 /// Erreur affichée dans l'interface. Conservée sous forme typée pour être retraduite à chaque rendu
 /// (un changement de langue réaffiche le message dans la nouvelle langue).
 enum UiError {
@@ -149,6 +164,11 @@ struct MuleApp {
     dialog: FileDialog,
 
     translator: Translator,
+    /// Fenêtre « À propos » ouverte et état de la vérification de version (non persistés).
+    about_open: bool,
+    update_job: Option<UpdateJob>,
+    update_result: Option<UpdateUiState>,
+    link_error: Option<&'static str>,
     theme: AppTheme,
     zoom: f32,
     /// Dernière géométrie observée : mémorisée en continu, écrite seulement à la demande de fermeture.
@@ -193,6 +213,10 @@ impl MuleApp {
             config_warning: warning,
             dialog: build_dialog(config.jar_path.as_deref(), config.language),
             translator,
+            about_open: false,
+            update_job: None,
+            update_result: None,
+            link_error: None,
             theme: config.theme,
             zoom: config.zoom,
             geometry: config.window,
@@ -229,6 +253,37 @@ impl MuleApp {
     /// Texte paramétré `{nom}` dans la langue active.
     fn t_args(&self, key: &str, args: &[(&str, &str)]) -> String {
         self.translator.t_args(key, args)
+    }
+
+    /// Ouvre la fenêtre « À propos » dans un état neutre (aucune vérification lancée).
+    fn open_about(&mut self) {
+        self.about_open = true;
+        self.update_result = None;
+        self.link_error = None;
+    }
+
+    /// Ferme la fenêtre « À propos » et oublie une vérification en cours ou son résultat.
+    fn close_about(&mut self) {
+        self.about_open = false;
+        self.update_job = None;
+        self.update_result = None;
+        self.link_error = None;
+    }
+
+    /// Lance la vérification de version dans un fil de travail, sans bloquer l'interface.
+    fn start_update_check(&mut self) {
+        if self.update_job.is_some() {
+            return;
+        }
+        let current = update::Version::parse(env!("CARGO_PKG_VERSION"))
+            .expect("la version du paquet doit être au format X.Y.Z");
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(update::check_for_update(&current));
+        });
+        self.update_result = Some(UpdateUiState::Checking);
+        self.link_error = None;
+        self.update_job = Some(UpdateJob { rx });
     }
 
     /// Bascule la langue à chaud : l'interface est retraduite au rendu suivant, le sélecteur de fichier
@@ -369,6 +424,19 @@ impl MuleApp {
                 Err(TryRecvError::Disconnected) => {
                     self.verified = false;
                     self.verification = Some(Err(EngineError::VerificationInterrupted));
+                }
+            }
+        }
+
+        if let Some(job) = self.update_job.take() {
+            match job.rx.try_recv() {
+                Ok(result) => self.update_result = Some(UpdateUiState::Done(result)),
+                Err(TryRecvError::Empty) => {
+                    self.update_job = Some(job);
+                    ctx.request_repaint_after(Duration::from_millis(50));
+                }
+                Err(TryRecvError::Disconnected) => {
+                    self.update_result = Some(UpdateUiState::Done(Err(UpdateError::Interrupted)));
                 }
             }
         }
@@ -518,6 +586,15 @@ impl MuleApp {
                         });
                     if selected != current {
                         self.set_language(selected);
+                    }
+
+                    ui.separator();
+
+                    let about_tip = self.t("about.tooltip");
+                    // Glyphe « i » simple : le symbole « ⓘ » n'existe pas dans les polices embarquées
+                    // et s'affichait en carré blanc (« tofu ») sous toutes les plateformes.
+                    if appearance::action(ui, "i", true, Some(&about_tip)) {
+                        self.open_about();
                     }
                 });
             });
@@ -1011,6 +1088,11 @@ impl MuleApp {
     /// Corps de l'interface, séparé de `App::update` pour pouvoir être exercé sans fenêtre dans les tests
     /// (ordre de tabulation notamment).
     fn ui(&mut self, ctx: &egui::Context) {
+        // Échap ferme la fenêtre « À propos » sans toucher au reste de l'interface.
+        if self.about_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.close_about();
+        }
+
         self.top_bar(ctx);
 
         // La palette est calculée après la barre : une bascule de thème clique dans `top_bar` et doit
@@ -1102,6 +1184,48 @@ impl MuleApp {
                 |ui| self.result_panel(ui, &palette),
             );
         });
+
+        if self.about_open {
+            self.about_window(ctx, &palette);
+        }
+    }
+
+    /// Fenêtre « À propos » : rendue par `about::show`, actions traitées ici.
+    fn about_window(&mut self, ctx: &egui::Context, palette: &Palette) {
+        let current_version = env!("CARGO_PKG_VERSION");
+        let checking = matches!(self.update_result, Some(UpdateUiState::Checking));
+        let result = match &self.update_result {
+            Some(UpdateUiState::Done(result)) => Some(result),
+            _ => None,
+        };
+        let mut open = self.about_open;
+        let actions = about::show(
+            ctx,
+            AboutView {
+                open: &mut open,
+                current_version,
+                checking,
+                result,
+                link_error: self.link_error,
+                translator: &self.translator,
+                palette,
+            },
+        );
+
+        let close = !open;
+        for action in actions {
+            match action {
+                AboutAction::CheckUpdates => self.start_update_check(),
+                AboutAction::OpenUrl(url) => {
+                    if webbrowser::open(&url).is_err() {
+                        self.link_error = Some("error.about.open_link");
+                    }
+                }
+            }
+        }
+        if close {
+            self.close_about();
+        }
     }
 }
 
@@ -1295,6 +1419,78 @@ mod focus_tests {
                 assert_ne!(app.t(key), key);
             }
         }
+    }
+
+    #[test]
+    fn fenetre_about_s_ouvre_et_echap_la_ferme() {
+        let mut app = MuleApp::new(Config::default(), None);
+        let ctx = egui::Context::default();
+        app.open_about();
+        assert!(app.about_open);
+        assert!(app.update_result.is_none());
+
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+
+        let mut esc = screen();
+        esc.events.push(egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        });
+        let _ = ctx.run(esc, |ctx| app.ui(ctx));
+        assert!(!app.about_open);
+    }
+
+    #[test]
+    fn about_affiche_les_trois_verdicts_dans_les_deux_langues() {
+        let mut app = MuleApp::new(Config::default(), None);
+        let ctx = egui::Context::default();
+        let up_to_date = Ok(UpdateOutcome::UpToDate(
+            update::Version::parse("0.3.1").unwrap(),
+        ));
+        let newer = Ok(UpdateOutcome::Newer {
+            version: update::Version::parse("0.4.0").unwrap(),
+            url: "https://example.org/release".to_string(),
+        });
+        let failure = Err(UpdateError::Timeout(8));
+
+        for language in Language::ALL {
+            app.translator.set_language(language);
+            for state in [
+                UpdateUiState::Checking,
+                UpdateUiState::Done(up_to_date.clone()),
+                UpdateUiState::Done(newer.clone()),
+                UpdateUiState::Done(failure.clone()),
+            ] {
+                app.open_about();
+                app.update_result = Some(state);
+                let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+                assert!(app.about_open);
+            }
+        }
+    }
+
+    #[test]
+    fn fermer_about_oublie_le_resultat_et_rouvrir_repart_neutre() {
+        let mut app = MuleApp::new(Config::default(), None);
+        let ctx = egui::Context::default();
+        app.open_about();
+        app.update_result = Some(UpdateUiState::Done(Err(UpdateError::Network(
+            "refused".to_string(),
+        ))));
+        app.link_error = Some("error.about.open_link");
+        app.close_about();
+        assert!(!app.about_open);
+        assert!(app.update_result.is_none());
+        assert!(app.link_error.is_none());
+
+        app.open_about();
+        assert!(app.update_result.is_none());
+        assert!(app.link_error.is_none());
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+        assert!(app.about_open);
     }
 
     #[test]
