@@ -86,8 +86,22 @@ pub struct Engine {
     pub java: Option<PathBuf>,
 }
 
+/// Applique la règle du Random IV (GCM toujours aléatoire, ECB jamais) à une requête, une fois pour
+/// les deux moteurs, sans toucher au réglage mémorisé par l'utilisateur.
+fn normalized_request(request: &Request) -> Request {
+    Request {
+        use_random_iv: crypto::effective_random_iv(
+            request.algorithm,
+            request.mode,
+            request.use_random_iv,
+        ),
+        ..request.clone()
+    }
+}
+
 impl Engine {
     pub fn process(&self, request: &Request) -> Result<String, EngineError> {
+        let request = normalized_request(request);
         match self.kind {
             EngineKind::Native => crypto::process(
                 request.operation,
@@ -98,7 +112,7 @@ impl Engine {
                 request.use_random_iv,
             )
             .map_err(EngineError::from),
-            EngineKind::Jar => self.process_via_jar(request),
+            EngineKind::Jar => self.process_via_jar(&request),
         }
     }
 
@@ -236,6 +250,40 @@ mod tests {
             ))
             .unwrap_err();
         assert_eq!(err, EngineError::NoJarSelected);
+    }
+
+    #[test]
+    fn random_iv_normalise_avant_les_deux_moteurs() {
+        let avec = Request {
+            operation: Operation::Encrypt,
+            algorithm: Algorithm::Aes,
+            mode: CipherMode::Gcm,
+            key: "1234567890123456".to_string(),
+            input: "secret".to_string(),
+            use_random_iv: false,
+        };
+        assert!(normalized_request(&avec).use_random_iv);
+
+        let ecb = Request {
+            mode: CipherMode::Ecb,
+            use_random_iv: true,
+            ..avec.clone()
+        };
+        assert!(!normalized_request(&ecb).use_random_iv);
+
+        let cbc = Request {
+            mode: CipherMode::Cbc,
+            use_random_iv: true,
+            ..avec.clone()
+        };
+        assert!(normalized_request(&cbc).use_random_iv);
+
+        let cbc_sans = Request {
+            mode: CipherMode::Cbc,
+            use_random_iv: false,
+            ..avec
+        };
+        assert!(!normalized_request(&cbc_sans).use_random_iv);
     }
 
     #[test]

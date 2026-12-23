@@ -121,16 +121,12 @@ impl Localizable for JarError {
 
 /// Nom d'énumération Java attendu par le JAR pour un algorithme d'interface.
 pub fn algorithm_name(algorithm: Algorithm) -> &'static str {
-    match algorithm {
-        Algorithm::Aes => "AES",
-    }
+    algorithm.name()
 }
 
 /// Nom d'énumération Java attendu par le JAR pour un mode d'interface.
 pub fn mode_name(mode: CipherMode) -> &'static str {
-    match mode {
-        CipherMode::Cbc => "CBC",
-    }
+    mode.name()
 }
 
 pub fn operation_name(operation: Operation) -> &'static str {
@@ -518,6 +514,52 @@ mod tests {
         assert!(message.contains("Invalid AES key length: 5 bytes"));
         let message_en = Translator::new(crate::i18n::Language::En).error(&err);
         assert!(message_en.starts_with("The JAR rejected the operation."));
+    }
+
+    #[test]
+    fn noms_java_des_algorithmes_et_des_modes() {
+        for algorithm in Algorithm::ALL {
+            let nom = algorithm_name(algorithm);
+            assert!(
+                matches!(nom, "AES" | "Blowfish" | "DES" | "DESede" | "RC2"),
+                "{nom}"
+            );
+        }
+        for mode in [
+            CipherMode::Cbc,
+            CipherMode::Cfb,
+            CipherMode::Ecb,
+            CipherMode::Ofb,
+            CipherMode::Gcm,
+        ] {
+            let nom = mode_name(mode);
+            assert!(
+                matches!(nom, "CBC" | "CFB" | "ECB" | "OFB" | "GCM"),
+                "{nom}"
+            );
+        }
+        assert_eq!(algorithm_name(Algorithm::Desede), "DESede");
+        assert_eq!(mode_name(CipherMode::Ofb), "OFB");
+    }
+
+    #[test]
+    fn arguments_avec_les_nouveaux_algorithmes_et_modes() {
+        let mut appel = call(Operation::Encrypt, "secret", false);
+        appel.algorithm = Algorithm::Blowfish;
+        appel.mode = CipherMode::Cfb;
+        let args = build_args(&appel);
+        let texte: Vec<String> = args
+            .iter()
+            .map(|a| a.to_string_lossy().to_string())
+            .collect();
+        assert!(texte.contains(&"Blowfish".to_string()));
+        assert!(texte.contains(&"CFB".to_string()));
+
+        appel.algorithm = Algorithm::Aes;
+        appel.mode = CipherMode::Gcm;
+        appel.use_random_iv = true;
+        let args = build_args(&appel);
+        assert!(args.iter().any(|a| a == "--use-random-iv"));
     }
 
     #[test]

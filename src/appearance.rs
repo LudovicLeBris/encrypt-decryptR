@@ -3,6 +3,7 @@
 //! Aucune règle métier ici : uniquement du rendu et des fonctions pures, testables sans fenêtre.
 
 use crate::config::AppTheme;
+use crate::crypto::Algorithm;
 use crate::i18n::Translator;
 use eframe::egui;
 use egui::{Color32, Margin, RichText, Stroke};
@@ -34,7 +35,8 @@ pub fn icon_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     Some(ctx.load_texture("icone_application", image, egui::TextureOptions::LINEAR))
 }
 
-/// Validité d'une clé AES, à but **informatif** : elle ne conditionne jamais le lancement d'une opération.
+/// Validité d'une clé pour l'algorithme choisi, à but **informatif** : elle ne conditionne jamais le
+/// lancement d'une opération.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyStatus {
     Empty,
@@ -42,13 +44,15 @@ pub enum KeyStatus {
     Invalid(usize),
 }
 
-/// Classe une clé selon sa longueur en octets UTF-8 (16, 24 ou 32 pour AES).
-pub fn key_status(key: &str) -> KeyStatus {
+/// Classe une clé selon sa longueur en octets UTF-8 et les bornes de l'algorithme choisi.
+pub fn key_status(key: &str, algorithm: Algorithm) -> KeyStatus {
     let len = key.len();
-    match len {
-        0 => KeyStatus::Empty,
-        16 | 24 | 32 => KeyStatus::Valid(len),
-        _ => KeyStatus::Invalid(len),
+    if len == 0 {
+        KeyStatus::Empty
+    } else if algorithm.key_length_ok(len) {
+        KeyStatus::Valid(len)
+    } else {
+        KeyStatus::Invalid(len)
     }
 }
 
@@ -291,18 +295,73 @@ mod tests {
 
     #[test]
     fn cle_vide_puis_valide_puis_invalide() {
-        assert_eq!(key_status(""), KeyStatus::Empty);
-        assert_eq!(key_status("123456789012345"), KeyStatus::Invalid(15));
-        assert_eq!(key_status("1234567890123456"), KeyStatus::Valid(16));
-        assert_eq!(key_status("12345678901234567"), KeyStatus::Invalid(17));
-        assert_eq!(key_status("123456789012345678901234"), KeyStatus::Valid(24));
+        let aes = Algorithm::Aes;
+        assert_eq!(key_status("", aes), KeyStatus::Empty);
+        assert_eq!(key_status("123456789012345", aes), KeyStatus::Invalid(15));
+        assert_eq!(key_status("1234567890123456", aes), KeyStatus::Valid(16));
+        assert_eq!(key_status("12345678901234567", aes), KeyStatus::Invalid(17));
         assert_eq!(
-            key_status("12345678901234567890123456789012"),
+            key_status("123456789012345678901234", aes),
+            KeyStatus::Valid(24)
+        );
+        assert_eq!(
+            key_status("12345678901234567890123456789012", aes),
             KeyStatus::Valid(32)
         );
         assert_eq!(
-            key_status("123456789012345678901234567890123"),
+            key_status("123456789012345678901234567890123", aes),
             KeyStatus::Invalid(33)
+        );
+    }
+
+    #[test]
+    fn validite_de_cle_par_algorithme() {
+        // 16 octets : valide pour AES et Blowfish, invalide pour DES, DESede et RC2 ? valide pour RC2 aussi.
+        assert_eq!(
+            key_status("1234567890123456", Algorithm::Aes),
+            KeyStatus::Valid(16)
+        );
+        assert_eq!(
+            key_status("1234567890123456", Algorithm::Blowfish),
+            KeyStatus::Valid(16)
+        );
+        assert_eq!(
+            key_status("1234567890123456", Algorithm::Des),
+            KeyStatus::Invalid(16)
+        );
+        assert_eq!(
+            key_status("1234567890123456", Algorithm::Desede),
+            KeyStatus::Invalid(16)
+        );
+        assert_eq!(
+            key_status("1234567890123456", Algorithm::Rc2),
+            KeyStatus::Valid(16)
+        );
+        // Bornes (Blowfish : 4 à 56 octets pour le moteur interne).
+        assert_eq!(key_status("a", Algorithm::Blowfish), KeyStatus::Invalid(1));
+        assert_eq!(key_status("1234", Algorithm::Blowfish), KeyStatus::Valid(4));
+        assert_eq!(
+            key_status(&"x".repeat(56), Algorithm::Blowfish),
+            KeyStatus::Valid(56)
+        );
+        assert_eq!(
+            key_status(&"x".repeat(57), Algorithm::Blowfish),
+            KeyStatus::Invalid(57)
+        );
+        assert_eq!(key_status("12345", Algorithm::Rc2), KeyStatus::Valid(5));
+        assert_eq!(key_status("1234", Algorithm::Rc2), KeyStatus::Invalid(4));
+        assert_eq!(
+            key_status(&"x".repeat(128), Algorithm::Rc2),
+            KeyStatus::Valid(128)
+        );
+        assert_eq!(
+            key_status(&"x".repeat(129), Algorithm::Rc2),
+            KeyStatus::Invalid(129)
+        );
+        assert_eq!(key_status("12345678", Algorithm::Des), KeyStatus::Valid(8));
+        assert_eq!(
+            key_status("123456789012345678901234", Algorithm::Desede),
+            KeyStatus::Valid(24)
         );
     }
 
@@ -312,7 +371,7 @@ mod tests {
         let key = "éééééééé";
         assert_eq!(key.chars().count(), 8);
         assert_eq!(key.len(), 16);
-        assert_eq!(key_status(key), KeyStatus::Valid(16));
+        assert_eq!(key_status(key, Algorithm::Aes), KeyStatus::Valid(16));
     }
 
     #[test]

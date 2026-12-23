@@ -235,15 +235,22 @@ mod tests {
         let erreurs_crypto = [
             CryptoError::EmptyKey,
             CryptoError::EmptyInput,
-            CryptoError::InvalidKeyLength { got: 5 },
-            CryptoError::KeyTooShortForIv { got: 5 },
             CryptoError::InvalidBase64,
             CryptoError::TooShortForIv { got: 3 },
             CryptoError::DecryptFailed,
             CryptoError::InvalidUtf8,
+            CryptoError::GcmRequiresRandomIv,
+            CryptoError::AuthenticationFailed,
+            CryptoError::UnsupportedMode {
+                algorithm: crate::crypto::Algorithm::Des,
+                mode: crate::crypto::CipherMode::Gcm,
+            },
         ];
         for err in &erreurs_crypto {
             cles.push(err.key());
+        }
+        for algorithm in crate::crypto::Algorithm::ALL {
+            cles.push(CryptoError::InvalidKeyLength { algorithm, got: 5 }.key());
         }
 
         let erreurs_jar = [
@@ -336,6 +343,21 @@ mod tests {
             translator.error(&err),
             "The encryption key cannot be empty."
         );
+    }
+
+    #[test]
+    fn cles_des_hints_et_de_l_avertissement_existent() {
+        for key in [
+            "cipher.key_hint.aes",
+            "cipher.key_hint.blowfish",
+            "cipher.key_hint.des",
+            "cipher.key_hint.desede",
+            "cipher.key_hint.rc2",
+            "cipher.legacy_warning",
+        ] {
+            assert!(Language::Fr.lookup(key).is_some(), "{key}");
+            assert!(Language::En.lookup(key).is_some(), "{key}");
+        }
     }
 
     #[test]

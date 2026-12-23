@@ -1,20 +1,16 @@
 {
   "app.icon_tooltip": "encrypt-decryptR — secure properties MuleSoft",
   "app.heading_tooltip": "MuleSoft secure properties encryption",
-
   "topbar.zoom_out": "Zoom out (Ctrl −)",
   "topbar.zoom_reset": "Reset to 100% (Ctrl 0)",
   "topbar.zoom_in": "Zoom in (Ctrl +)",
   "topbar.theme_button": "Theme: {name}",
   "topbar.theme_toggle_tooltip": "Switch to {name} theme",
-
   "theme.dark": "Dark",
   "theme.light": "Light",
-
   "section.engine": "Engine",
   "section.cipher": "Encryption",
   "section.input": "Input",
-
   "engine.native": "Native",
   "engine.jar": "MuleSoft JAR",
   "engine.badge.native": "Internal engine",
@@ -28,7 +24,6 @@
   "engine.badge.not_verified": "JAR not verified",
   "engine.badge.not_verified_tooltip": "Run “Verify” before computing.",
   "engine.verified_message": "Java {version} — JAR verified",
-
   "jar.path_missing": "{path} (not found)",
   "jar.no_file_hint": "no file selected",
   "jar.choose_button": "Choose JAR…",
@@ -38,33 +33,27 @@
   "jar.prereq.official": "• The file must be the official MuleSoft secure-properties-tool.jar, not some other archive.",
   "jar.prereq.passthrough": "• The algorithm and mode are passed to the JAR; it validates the key itself and its error messages are shown as is.",
   "jar.prereq.key_visible": "• The key briefly appears in the system process list while running: this is a limitation of the JAR, not of this tool.",
-
   "cipher.operation": "Operation",
   "cipher.algorithm": "Algorithm",
   "cipher.mode": "Mode",
   "cipher.options": "Options",
   "cipher.key": "Key",
-  "cipher.key_hint_aes": "16, 24 or 32 characters for AES",
   "cipher.show_key": "Show",
   "cipher.hide_key": "Hide",
   "cipher.show_key_tooltip": "Reveal or hide the key",
-
   "key.empty": "empty key",
   "key.valid": "{len} bytes — OK",
   "key.invalid": "{len} bytes — invalid length",
-
   "input.label_encrypt": "Plain text",
   "input.label_decrypt": "Encrypted value (with or without ![...])",
   "input.paste_button": "Paste",
   "input.paste_tooltip": "Paste the clipboard into the field",
   "input.clear_button": "Clear",
-
   "action.encrypt": "Encrypt",
   "action.decrypt": "Decrypt",
   "action.running": "Running…",
   "action.shortcut_tooltip": "Shortcut: Ctrl+Enter",
   "action.verify_first": "Verify the JVM and the JAR first to enable computation.",
-
   "result.title": "Result",
   "result.char_count": "{count} characters",
   "result.copy": "Copy",
@@ -72,24 +61,18 @@
   "result.clear": "Clear",
   "result.copy_tooltip": "Shortcut: Ctrl+Shift+C",
   "result.hint": "The result appears here.",
-
   "file_dialog.title": "Choose secure-properties-tool.jar",
   "file_dialog.filter_jar": "JAR files",
-
   "error.crypto.empty_key": "The encryption key cannot be empty.",
   "error.crypto.empty_input": "The input text cannot be empty.",
-  "error.crypto.invalid_key_length": "Invalid key length for AES ({got} bytes). Expected: 16, 24 or 32.",
-  "error.crypto.key_too_short_for_iv": "The AES key must be 16, 24 or 32 bytes long (got: {got}).",
   "error.crypto.invalid_base64": "Invalid Base64 input.",
-  "error.crypto.too_short_for_iv": "Encrypted data too short to contain a random IV ({got} bytes).",
+  "error.crypto.too_short_for_iv": "Encrypted data too short to contain the random IV ({got} bytes).",
   "error.crypto.decrypt_failed": "Decryption failed (check the key, the text or the Random IV option).",
   "error.crypto.invalid_utf8": "The decrypted result is not valid UTF-8 text.",
-
   "error.engine.no_jar_selected": "No JAR selected: choose the secure-properties-tool.jar file.",
   "error.engine.jar_file_missing": "JAR file not found: {path}",
   "error.engine.java_not_verified": "Java has not been verified: use the “Verify” button before running the operation.",
   "error.engine.java_version_unreadable": "Unreadable Java version: check the installation.",
-
   "error.jar.java_not_found": "Java not found on the PATH. Install a JRE 17 and check the PATH.",
   "error.jar.not_found": "JAR file not found: {path}",
   "error.jar.unusable_class": "The chosen file does not contain the class com.mulesoft.tools.SecurePropertiesTool: this is not the expected secure-properties-tool.jar (another MuleSoft artifact may have a similar name).",
@@ -98,7 +81,6 @@
   "error.jar.empty_output": "The JAR produced no usable value.",
   "error.jar.timeout": "The JAR did not return within {secs} s; execution interrupted.",
   "error.jar.spawn": "Unable to start java.",
-
   "error.config.no_config_dir_load": "Configuration folder not found: settings are not saved.",
   "error.config.no_config_dir_save": "Configuration folder not found: setting not saved.",
   "error.config.read_failed": "Unreadable configuration ({detail}): default settings.",
@@ -109,7 +91,20 @@
   "error.config.serialize": "Cannot serialize settings: {detail}",
   "error.config.write": "Cannot write {path}: {detail}",
   "error.config.rename": "Cannot replace {path}: {detail}",
-
   "error.ui.operation_interrupted": "The computation stopped unexpectedly.",
-  "error.ui.verification_interrupted": "The verification stopped unexpectedly."
+  "error.ui.verification_interrupted": "The verification stopped unexpectedly.",
+  "error.crypto.invalid_key_length.aes": "Invalid key length for AES ({got} bytes). Expected: 16, 24 or 32.",
+  "error.crypto.invalid_key_length.blowfish": "Invalid key length for Blowfish ({got} bytes). Expected: 4 to 56.",
+  "error.crypto.invalid_key_length.des": "Invalid key length for DES ({got} bytes). Expected: 8.",
+  "error.crypto.invalid_key_length.desede": "Invalid key length for DESede ({got} bytes). Expected: 24.",
+  "error.crypto.invalid_key_length.rc2": "Invalid key length for RC2 ({got} bytes). Expected: 5 to 128.",
+  "error.crypto.gcm_requires_random_iv": "GCM requires the Random IV option: the nonce is always random and prefixed.",
+  "error.crypto.gcm_auth_failed": "GCM authentication failed: tampered or truncated value, or wrong key.",
+  "cipher.key_hint.aes": "16, 24 or 32 characters for AES",
+  "cipher.key_hint.blowfish": "4 to 56 characters for Blowfish",
+  "cipher.key_hint.des": "8 characters for DES",
+  "cipher.key_hint.desede": "24 characters for DESede",
+  "cipher.key_hint.rc2": "5 to 128 characters for RC2",
+  "cipher.legacy_warning": "DES, DESede, RC2 and Blowfish are obsolete algorithms: this tool reproduces Mule, it does not recommend them.",
+  "error.crypto.unsupported_mode": "The {mode} mode is not supported with the {algo} algorithm."
 }
