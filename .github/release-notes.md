@@ -55,9 +55,9 @@ démarre dès Java 8). Le moteur interne reste le défaut et ne demande rien.
 
 | Plateforme | Archive |
 |---|---|
-| macOS (universel Intel + Apple Silicon) | `encrypt-decryptR-macos-universal.zip` |
-| Windows x64 | `encrypt-decryptR-windows-x86_64.zip` |
-| Linux x86_64 | `encrypt-decryptR-linux-x86_64.tar.gz` |
+| macOS (universel Intel + Apple Silicon) | `encrypt-decryptR-<version>-macos-universal.zip` |
+| Windows x64 | `encrypt-decryptR-<version>-windows-x86_64.zip` |
+| Linux x86_64 | `encrypt-decryptR-<version>-linux-x86_64.tar.gz` |
 | — | `SHA256SUMS` (empreintes des trois archives) |
 
 ### Installation
@@ -70,7 +70,7 @@ notarisée) : clic droit sur l'application → **Ouvrir** → confirmer, ou
 **Windows** — dézipper, lancer `encrypt-decryptR.exe`. SmartScreen affiche « Windows a protégé votre
 PC » : **Informations complémentaires** → **Exécuter quand même** (exécutable non signé).
 
-**Linux** — `tar -xzf encrypt-decryptR-linux-x86_64.tar.gz` puis `./encrypt-decryptR`. Requiert glibc
+**Linux** — `tar -xzf encrypt-decryptR-<version>-linux-x86_64.tar.gz` puis `./encrypt-decryptR`. Requiert glibc
 2.35 ou plus, et un serveur X11 ou Wayland.
 
 ### Vérifier le téléchargement

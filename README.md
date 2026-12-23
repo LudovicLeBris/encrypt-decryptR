@@ -19,11 +19,12 @@ embarquée (aucune JVM, aucun accès réseau) et, en option, l'exécution du **J
 
 | Plateforme | Archive | Notes |
 |---|---|---|
-| **macOS** (universel Intel + Apple Silicon) | [`encrypt-decryptR-macos-universal.zip`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/encrypt-decryptR-macos-universal.zip) | minimum macOS 11 |
-| **Windows** x64 | [`encrypt-decryptR-windows-x86_64.zip`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/encrypt-decryptR-windows-x86_64.zip) | exécutable autonome |
-| **Linux** x86_64 | [`encrypt-decryptR-linux-x86_64.tar.gz`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/encrypt-decryptR-linux-x86_64.tar.gz) | glibc 2.35+, X11 ou Wayland |
+| **macOS** (universel Intel + Apple Silicon) | `encrypt-decryptR-<version>-macos-universal.zip` | minimum macOS 11 |
+| **Windows** x64 | `encrypt-decryptR-<version>-windows-x86_64.zip` | exécutable autonome |
+| **Linux** x86_64 | `encrypt-decryptR-<version>-linux-x86_64.tar.gz` | glibc 2.35+, X11 ou Wayland |
 
-Empreintes des trois archives : [`SHA256SUMS`](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest/download/SHA256SUMS)
+Les archives sont sur la [page des releases](https://github.com/LudovicLeBris/encrypt-decryptR/releases/latest) ;
+leur nom porte la version, et les empreintes des trois fichiers sont dans `SHA256SUMS`.
 
 Sur macOS, glisser `Encrypt-decryptR.app` dans `/Applications` ; sur Windows, dézipper et lancer le
 `.exe` ; sur Linux, `tar -xzf …` puis `./encrypt-decryptR`.

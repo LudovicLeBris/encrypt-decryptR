@@ -56,10 +56,14 @@ Points importants :
 
 | Plateforme | Fichier | Contenu |
 |---|---|---|
-| macOS | `encrypt-decryptR-macos-universal.zip` | `Encrypt-decryptR.app`, universel Intel + Apple Silicon |
-| Linux | `encrypt-decryptR-linux-x86_64.tar.gz` | binaire + `README.md` |
-| Windows | `encrypt-decryptR-windows-x86_64.zip` | `encrypt-decryptR.exe` + `README.md` |
+| macOS | `encrypt-decryptR-<version>-macos-universal.zip` | `Encrypt-decryptR.app`, universel Intel + Apple Silicon |
+| Linux | `encrypt-decryptR-<version>-linux-x86_64.tar.gz` | binaire + `README.md` |
+| Windows | `encrypt-decryptR-<version>-windows-x86_64.zip` | `encrypt-decryptR.exe` + `README.md` |
 | toutes | `SHA256SUMS` | empreintes des trois archives |
+
+La version est lue depuis `Cargo.toml` par chaque job d'empaquetage ; le job `release` refuse de publier si
+le tag ne correspond pas à cette version. Les liens « download » stables de GitHub n'étant plus utilisables
+(nom variable), le README renvoie à la page des releases au lieu d'URL directes.
 
 ## Compatibilité des binaires
 

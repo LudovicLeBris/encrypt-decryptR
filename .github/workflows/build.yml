@@ -156,7 +156,7 @@ jobs:
           codesign --force --deep --sign - "$APP"
           codesign --verify --strict --verbose=2 "$APP"
 
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "encrypt-decryptR-macos-universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "encrypt-decryptR-$VERSION-macos-universal.zip"
 
       - name: Contrôles
         run: |
@@ -176,7 +176,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-macos
-          path: encrypt-decryptR-macos-universal.zip
+          path: encrypt-decryptR-*-macos-universal.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -214,6 +214,10 @@ jobs:
       - name: Compiler (release)
         run: cargo build --release --locked
 
+      - name: Version depuis Cargo.toml
+        id: version
+        run: echo "value=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+
       - name: Empaqueter
         run: |
           set -euo pipefail
@@ -221,20 +225,21 @@ jobs:
           mkdir -p dist
           cp target/release/$BIN dist/
           cp README.md dist/
-          tar -czf encrypt-decryptR-linux-x86_64.tar.gz -C dist .
+          ARCHIVE="encrypt-decryptR-${{ steps.version.outputs.value }}-linux-x86_64.tar.gz"
+          tar -czf "$ARCHIVE" -C dist .
           file dist/$BIN
           ldd dist/$BIN | head -20
           {
             echo "### Linux — x86_64"
             echo ""
             echo "- runner : \`ubuntu-22.04\`"
-            echo "- archive : \`encrypt-decryptR-linux-x86_64.tar.gz\`"
+            echo "- archive : \`$ARCHIVE\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux
-          path: encrypt-decryptR-linux-x86_64.tar.gz
+          path: encrypt-decryptR-*-linux-x86_64.tar.gz
           if-no-files-found: error
           retention-days: 30
 
@@ -269,15 +274,17 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item "target/release/$env:BIN.exe" dist/
           Copy-Item README.md dist/
-          Compress-Archive -Path dist\* -DestinationPath encrypt-decryptR-windows-x86_64.zip -Force
-          Get-Item encrypt-decryptR-windows-x86_64.zip | Select-Object Name, Length
-          "### Windows — x86_64`n`n- archive : ``encrypt-decryptR-windows-x86_64.zip``" |
+          $version = ((Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value)
+          $archive = "encrypt-decryptR-$version-windows-x86_64.zip"
+          Compress-Archive -Path dist\* -DestinationPath $archive -Force
+          Get-Item $archive | Select-Object Name, Length
+          "### Windows — x86_64`n`n- archive : ``$archive``" |
             Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
 
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows
-          path: encrypt-decryptR-windows-x86_64.zip
+          path: encrypt-decryptR-*-windows-x86_64.zip
           if-no-files-found: error
           retention-days: 30
 
@@ -307,15 +314,19 @@ jobs:
         run: |
           set -euo pipefail
           ls -l
-          # Contrôle par nom plutôt que par nombre : un fichier inattendu (icône du dépôt,
+          # Les archives portent la version déclarée dans Cargo.toml : le tag doit dire la même chose,
+          # sinon une release annoncerait une version que les binaires ne contiennent pas.
+          VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' "$GITHUB_WORKSPACE/Cargo.toml" | head -1)"
+          if [ "$VERSION" != "${GITHUB_REF_NAME#v}" ]; then
+            echo "::error::le tag $GITHUB_REF_NAME ne correspond pas à la version $VERSION de Cargo.toml"
+            exit 1
+          fi
+          # Contrôle par suffixe plutôt que par nom exact : un fichier inattendu (icône du dépôt,
           # artefact intermédiaire) doit être signalé, sans faire échouer une release saine.
-          for archive in \
-            encrypt-decryptR-macos-universal.zip \
-            encrypt-decryptR-linux-x86_64.tar.gz \
-            encrypt-decryptR-windows-x86_64.zip
-          do
-            if [ ! -f "$archive" ]; then
-              echo "::error::archive manquante : $archive"
+          for suffix in macos-universal.zip linux-x86_64.tar.gz windows-x86_64.zip; do
+            count="$(find . -maxdepth 1 -type f -name "encrypt-decryptR-*-$suffix" | wc -l)"
+            if [ "$count" -ne 1 ]; then
+              echo "::error::attendu une seule archive $suffix, trouvé $count — voir $(ls -A)"
               exit 1
             fi
           done
@@ -323,10 +334,7 @@ jobs:
             echo "::error::fichiers inattendus dans release-files/ : $(ls -A)"
             exit 1
           fi
-          sha256sum \
-            encrypt-decryptR-macos-universal.zip \
-            encrypt-decryptR-linux-x86_64.tar.gz \
-            encrypt-decryptR-windows-x86_64.zip | tee SHA256SUMS
+          sha256sum encrypt-decryptR-*.zip encrypt-decryptR-*.tar.gz | tee SHA256SUMS
 
       - name: Publier la release
         working-directory: release-files
@@ -341,9 +349,8 @@ jobs:
             *-*) PRERELEASE="--prerelease" ;;
           esac
           gh release create "$GITHUB_REF_NAME" \
-            encrypt-decryptR-macos-universal.zip \
-            encrypt-decryptR-linux-x86_64.tar.gz \
-            encrypt-decryptR-windows-x86_64.zip \
+            encrypt-decryptR-*.zip \
+            encrypt-decryptR-*.tar.gz \
             SHA256SUMS \
             --title "encrypt-decryptR $GITHUB_REF_NAME" \
             --notes-file "$GITHUB_WORKSPACE/.github/release-notes.md" \
