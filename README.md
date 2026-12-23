@@ -79,6 +79,25 @@ Java 8, la variante `-j17.jar` exige Java 17), et le fichier JAR officiel de Mul
 moteur choisi sont mémorisés entre deux lancements — dans un fichier de configuration qui ne contient
 jamais de clé. Détails, messages d'erreur et limites : [`documentation/04-moteur-jar.md`](documentation/04-moteur-jar.md).
 
+## Dépendances
+
+Dépendances directes (versions figées par `Cargo.lock`, toutes sous licence permissive MIT/Apache-2.0) :
+
+| Crate | Rôle |
+|---|---|
+| `eframe` / `egui` | fenêtre, interface et thèmes |
+| `egui-file-dialog` | sélecteur du fichier JAR |
+| `aes`, `blowfish`, `des`, `rc2` | chiffrements par blocs AES, Blowfish, DES/DESede et RC2 |
+| `aes-gcm` | mode GCM (AES uniquement) |
+| `base64` | encodage des valeurs chiffrées |
+| `rand` | IV et nonce aléatoires |
+| `serde`, `serde_json` | configuration et fichiers de langue |
+| `dirs` | dossier de configuration standard du système |
+| `image` | icône embarquée dans le binaire |
+
+Aucune bibliothèque système n'est requise pour le moteur interne ; seule la détection des dépendances
+transitives et le fichier `Cargo.lock` font foi (`cargo tree`).
+
 ## Compiler
 
 ```bash

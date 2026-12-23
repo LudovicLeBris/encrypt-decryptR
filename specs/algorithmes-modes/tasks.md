@@ -47,13 +47,14 @@ Conception validée le 2026-12-23 (`design.md`). Une tâche est terminée quand 
 - [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (75 tests unitaires),
   `cargo check --locked`.
 - [x] Recette JAR réelle (JRE 17 + `secure-properties-tool.jar`) : 8 tests d'intégration verts.
-- [ ] Recette visuelle de Ludovic sur Windows et Linux (deux langues, 21 combinaisons, captures).
+- [x] Recette visuelle de Ludovic sur Windows et Linux (deux langues, 21 combinaisons).
 - CA couverts : CA-5.3, CA-5.4, CA-7.1–CA-7.3, CA-7.5.
 
-## Écarts à faire valider
+## Écarts constatés (spec mise à jour le 2026-12-23)
 
-- CA-4.4 de `requirements.md` (erreur si clé plus courte qu'un bloc avec IV dérivé) est contredit par le
+- CA-4.4 de `requirements.md` (erreur si clé plus courte qu'un bloc avec IV dérivé) était contredit par le
   JAR réel : il accepte ces clés en complétant l'IV par des zéros (RC2 5–7 octets en CBC vérifié par
-  vecteur). Le code suit le JAR ; la spec est à corriger.
+  vecteur). Le code suit le JAR ; **CA-4.4 corrigé dans `requirements.md`**.
 - Blowfish 1–3 octets : accepté par le JAR, refusé par le moteur interne (limite de la bibliothèque
-  RustCrypto `blowfish`, minimum 4 octets) ; le mode JAR reste disponible pour ces clés.
+  RustCrypto `blowfish`, minimum 4 octets) ; le mode JAR reste disponible pour ces clés. Mention ajoutée
+  dans `requirements.md` (US-4).
