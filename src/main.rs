@@ -591,7 +591,9 @@ impl MuleApp {
                     ui.separator();
 
                     let about_tip = self.t("about.tooltip");
-                    if appearance::action(ui, "ⓘ", true, Some(&about_tip)) {
+                    // Glyphe « i » simple : le symbole « ⓘ » n'existe pas dans les polices embarquées
+                    // et s'affichait en carré blanc (« tofu ») sous toutes les plateformes.
+                    if appearance::action(ui, "i", true, Some(&about_tip)) {
                         self.open_about();
                     }
                 });
