@@ -313,6 +313,20 @@ mod tests {
             cles.push(err.key());
         }
 
+        let erreurs_update = [
+            crate::update::UpdateError::Network("refused".to_string()),
+            crate::update::UpdateError::Timeout(8),
+            crate::update::UpdateError::HttpStatus(403),
+            crate::update::UpdateError::HttpStatus(500),
+            crate::update::UpdateError::InvalidJson("corps".to_string()),
+            crate::update::UpdateError::MissingTag,
+            crate::update::UpdateError::InvalidTag("nightly".to_string()),
+            crate::update::UpdateError::Interrupted,
+        ];
+        for err in &erreurs_update {
+            cles.push(err.key());
+        }
+
         for cle in cles {
             assert!(
                 Language::Fr.lookup(cle).is_some(),
@@ -354,6 +368,27 @@ mod tests {
             "cipher.key_hint.desede",
             "cipher.key_hint.rc2",
             "cipher.legacy_warning",
+        ] {
+            assert!(Language::Fr.lookup(key).is_some(), "{key}");
+            assert!(Language::En.lookup(key).is_some(), "{key}");
+        }
+    }
+
+    #[test]
+    fn cles_de_la_fenetre_a_propos_existent() {
+        for key in [
+            "about.title",
+            "about.tooltip",
+            "about.version",
+            "about.license",
+            "about.repository_tooltip",
+            "about.close",
+            "about.check_updates",
+            "about.checking",
+            "about.up_to_date",
+            "about.newer",
+            "about.open_release",
+            "error.about.open_link",
         ] {
             assert!(Language::Fr.lookup(key).is_some(), "{key}");
             assert!(Language::En.lookup(key).is_some(), "{key}");
