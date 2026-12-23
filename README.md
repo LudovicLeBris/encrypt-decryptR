@@ -1,6 +1,7 @@
 # encrypt-decryptR
 
-Outil graphique de chiffrement / déchiffrement des **secure properties MuleSoft** (AES/CBC aujourd'hui).
+Outil graphique de chiffrement / déchiffrement des **secure properties MuleSoft** — algorithmes AES,
+Blowfish, DES, DESede et RC2 ; modes CBC, CFB, ECB, OFB et GCM (AES uniquement).
 
 Rust + [egui/eframe](https://github.com/emilk/egui). Deux moteurs de calcul : une implémentation Rust
 embarquée (aucune JVM, aucun accès réseau) et, en option, l'exécution du **JAR officiel MuleSoft**
@@ -39,9 +40,12 @@ Toutes les versions : [releases](https://github.com/LudovicLeBris/encrypt-decryp
 
 1. Choisir le **moteur** : « Interne » (par défaut, aucune dépendance) ou « JAR MuleSoft ».
 2. Choisir **Encrypt** ou **Decrypt**.
-3. Saisir la clé : 16, 24 ou 32 octets. C'est une clé, pas un mot de passe — aucune dérivation, aucun KDF.
+3. Choisir l'**algorithme** et le **mode**. Saisir la clé : 16, 24 ou 32 octets pour AES, 8 pour DES, 24
+   pour DESede, 4 à 56 pour Blowfish, 5 à 128 pour RC2. C'est une clé, pas un mot de passe — aucune
+   dérivation, aucun KDF.
 4. Coller la valeur ; au déchiffrement, la syntaxe Mule `![...]` est acceptée telle quelle.
-5. Cocher **Random IV** si les valeurs du projet ont été chiffrées avec `--use-random-iv`.
+5. Cocher **Random IV** si les valeurs du projet ont été chiffrées avec `--use-random-iv` (toujours actif
+   avec GCM, sans effet avec ECB).
 
 Les valeurs produites sont compatibles octet pour octet avec celles de Mule : la même clé et le même
 texte donnent la même sortie, et Mule déchiffre ce que produit l'outil.

@@ -1,20 +1,16 @@
 {
   "app.icon_tooltip": "encrypt-decryptR — secure properties MuleSoft",
   "app.heading_tooltip": "Chiffrement des secure properties MuleSoft",
-
   "topbar.zoom_out": "Réduire l'interface (Ctrl −)",
   "topbar.zoom_reset": "Revenir à 100 % (Ctrl 0)",
   "topbar.zoom_in": "Agrandir l'interface (Ctrl +)",
   "topbar.theme_button": "Thème : {name}",
   "topbar.theme_toggle_tooltip": "Passer en thème {name}",
-
   "theme.dark": "Sombre",
   "theme.light": "Clair",
-
   "section.engine": "Moteur",
   "section.cipher": "Chiffrement",
   "section.input": "Entrée",
-
   "engine.native": "Interne",
   "engine.jar": "JAR MuleSoft",
   "engine.badge.native": "Moteur interne",
@@ -28,7 +24,6 @@
   "engine.badge.not_verified": "JAR non vérifié",
   "engine.badge.not_verified_tooltip": "Lancez « Vérifier » avant de calculer.",
   "engine.verified_message": "Java {version} — JAR vérifié",
-
   "jar.path_missing": "{path} (introuvable)",
   "jar.no_file_hint": "aucun fichier sélectionné",
   "jar.choose_button": "Choisir le JAR…",
@@ -38,33 +33,27 @@
   "jar.prereq.official": "• Le fichier doit être le secure-properties-tool.jar officiel de MuleSoft, pas une archive quelconque.",
   "jar.prereq.passthrough": "• L'algorithme et le mode sont transmis au JAR ; il valide lui-même la clé et ses messages d'erreur sont reproduits tels quels.",
   "jar.prereq.key_visible": "• La clé apparaît brièvement dans la liste des processus du système pendant l'exécution : c'est une limite du JAR, pas de l'outil.",
-
   "cipher.operation": "Opération",
   "cipher.algorithm": "Algorithme",
   "cipher.mode": "Mode",
   "cipher.options": "Options",
   "cipher.key": "Clé",
-  "cipher.key_hint_aes": "16, 24 ou 32 caractères pour AES",
   "cipher.show_key": "Afficher",
   "cipher.hide_key": "Masquer",
   "cipher.show_key_tooltip": "Révéler ou masquer la clé",
-
   "key.empty": "clé vide",
   "key.valid": "{len} octets — OK",
   "key.invalid": "{len} octets — taille invalide",
-
   "input.label_encrypt": "Texte en clair",
   "input.label_decrypt": "Valeur chiffrée (avec ou sans ![...])",
   "input.paste_button": "Coller",
   "input.paste_tooltip": "Coller le presse-papier dans le champ",
   "input.clear_button": "Effacer",
-
   "action.encrypt": "Chiffrer",
   "action.decrypt": "Déchiffrer",
   "action.running": "En cours…",
   "action.shortcut_tooltip": "Raccourci : Ctrl+Entrée",
   "action.verify_first": "Vérifiez d'abord la JVM et le JAR pour activer le calcul.",
-
   "result.title": "Résultat",
   "result.char_count": "{count} caractères",
   "result.copy": "Copier",
@@ -72,24 +61,18 @@
   "result.clear": "Effacer",
   "result.copy_tooltip": "Raccourci : Ctrl+Maj+C",
   "result.hint": "Le résultat s'affiche ici.",
-
   "file_dialog.title": "Choisir secure-properties-tool.jar",
   "file_dialog.filter_jar": "Fichiers JAR",
-
   "error.crypto.empty_key": "La clé de chiffrement ne peut pas être vide.",
   "error.crypto.empty_input": "Le texte d'entrée ne peut pas être vide.",
-  "error.crypto.invalid_key_length": "Longueur de clé invalide pour AES ({got} octets). Attendu : 16, 24 ou 32.",
-  "error.crypto.key_too_short_for_iv": "La clé AES doit faire 16, 24 ou 32 octets (reçu : {got}).",
   "error.crypto.invalid_base64": "Entrée Base64 invalide.",
-  "error.crypto.too_short_for_iv": "Données chiffrées trop courtes pour contenir un IV aléatoire ({got} octets).",
+  "error.crypto.too_short_for_iv": "Données chiffrées trop courtes pour contenir l'IV aléatoire ({got} octets).",
   "error.crypto.decrypt_failed": "Échec du déchiffrement (vérifiez la clé, le texte ou l'option Random IV).",
   "error.crypto.invalid_utf8": "Le résultat déchiffré n'est pas du texte UTF-8 valide.",
-
   "error.engine.no_jar_selected": "Aucun JAR sélectionné : choisissez le fichier secure-properties-tool.jar.",
   "error.engine.jar_file_missing": "Fichier JAR introuvable : {path}",
   "error.engine.java_not_verified": "Java n'a pas été vérifié : utilisez le bouton « Vérifier » avant de lancer l'opération.",
   "error.engine.java_version_unreadable": "Version de Java illisible : vérifiez l'installation.",
-
   "error.jar.java_not_found": "Java introuvable dans le PATH. Installez un JRE 17 et vérifiez le PATH.",
   "error.jar.not_found": "Fichier JAR introuvable : {path}",
   "error.jar.unusable_class": "Le fichier choisi ne contient pas la classe com.mulesoft.tools.SecurePropertiesTool : ce n'est pas le secure-properties-tool.jar attendu (un autre artefact MuleSoft peut porter un nom voisin).",
@@ -98,7 +81,6 @@
   "error.jar.empty_output": "Le JAR n'a rendu aucune valeur exploitable.",
   "error.jar.timeout": "Le JAR n'a pas rendu la main en {secs} s ; exécution interrompue.",
   "error.jar.spawn": "Impossible de lancer java.",
-
   "error.config.no_config_dir_load": "Dossier de configuration introuvable : réglages non mémorisés.",
   "error.config.no_config_dir_save": "Dossier de configuration introuvable : réglage non enregistré.",
   "error.config.read_failed": "Configuration illisible ({detail}) : réglages par défaut.",
@@ -109,7 +91,20 @@
   "error.config.serialize": "Sérialisation des réglages impossible : {detail}",
   "error.config.write": "Impossible d'écrire {path} : {detail}",
   "error.config.rename": "Impossible de remplacer {path} : {detail}",
-
   "error.ui.operation_interrupted": "Le calcul s'est interrompu de façon inattendue.",
-  "error.ui.verification_interrupted": "La vérification s'est interrompue de façon inattendue."
+  "error.ui.verification_interrupted": "La vérification s'est interrompue de façon inattendue.",
+  "error.crypto.invalid_key_length.aes": "Longueur de clé invalide pour AES ({got} octets). Attendu : 16, 24 ou 32.",
+  "error.crypto.invalid_key_length.blowfish": "Longueur de clé invalide pour Blowfish ({got} octets). Attendu : 4 à 56.",
+  "error.crypto.invalid_key_length.des": "Longueur de clé invalide pour DES ({got} octets). Attendu : 8.",
+  "error.crypto.invalid_key_length.desede": "Longueur de clé invalide pour DESede ({got} octets). Attendu : 24.",
+  "error.crypto.invalid_key_length.rc2": "Longueur de clé invalide pour RC2 ({got} octets). Attendu : 5 à 128.",
+  "error.crypto.gcm_requires_random_iv": "GCM exige l'option Random IV : le nonce est toujours aléatoire et préfixé.",
+  "error.crypto.gcm_auth_failed": "Échec de l'authentification GCM : valeur altérée, tronquée ou clé incorrecte.",
+  "cipher.key_hint.aes": "16, 24 ou 32 caractères pour AES",
+  "cipher.key_hint.blowfish": "4 à 56 caractères pour Blowfish",
+  "cipher.key_hint.des": "8 caractères pour DES",
+  "cipher.key_hint.desede": "24 caractères pour DESede",
+  "cipher.key_hint.rc2": "5 à 128 caractères pour RC2",
+  "cipher.legacy_warning": "DES, DESede, RC2 et Blowfish sont des algorithmes obsolètes : l'outil reproduit Mule, il ne les recommande pas.",
+  "error.crypto.unsupported_mode": "Le mode {mode} n'est pas pris en charge avec l'algorithme {algo}."
 }

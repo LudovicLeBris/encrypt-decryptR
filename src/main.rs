@@ -677,7 +677,7 @@ impl MuleApp {
         let mode_label = self.t("cipher.mode");
         let options_label = self.t("cipher.options");
         let key_label_text = self.t("cipher.key");
-        let key_hint = self.t("cipher.key_hint_aes");
+        let key_hint = self.t(key_hint_key(self.algorithm));
         let show_label = self.t("cipher.show_key");
         let hide_label = self.t("cipher.hide_key");
         let show_key_tip = self.t("cipher.show_key_tooltip");
@@ -695,25 +695,51 @@ impl MuleApp {
 
                 ui.label(algorithm_label);
                 ui.horizontal(|ui| {
+                    let mut algorithm = self.algorithm;
+                    let mut mode = self.mode;
                     egui::ComboBox::from_id_salt("algo_combo")
-                        .selected_text(format!("{:?}", self.algorithm).to_uppercase())
+                        .selected_text(algorithm.name())
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.algorithm, Algorithm::Aes, "AES");
+                            for candidate in Algorithm::ALL {
+                                ui.selectable_value(&mut algorithm, candidate, candidate.name());
+                            }
                         });
+                    if !CipherMode::allowed_for(algorithm).contains(&mode) {
+                        mode = CipherMode::Cbc;
+                    }
 
                     ui.add_space(12.0);
                     ui.label(mode_label);
                     egui::ComboBox::from_id_salt("mode_combo")
-                        .selected_text(format!("{:?}", self.mode).to_uppercase())
+                        .selected_text(mode.name())
                         .show_ui(ui, |ui| {
-                            ui.selectable_value(&mut self.mode, CipherMode::Cbc, "CBC");
+                            for candidate in CipherMode::allowed_for(algorithm) {
+                                ui.selectable_value(&mut mode, *candidate, candidate.name());
+                            }
                         });
+                    self.algorithm = algorithm;
+                    self.mode = mode;
                 });
                 ui.end_row();
 
                 ui.label(options_label);
                 ui.horizontal(|ui| {
-                    ui.checkbox(&mut self.use_random_iv, "Random IV (--use-random-iv)");
+                    // GCM force un nonce aléatoire, ECB n'utilise aucun IV : la case est grisée dans
+                    // ces deux cas, sans toucher au réglage mémorisé par l'utilisateur.
+                    let random_iv_label = "Random IV (--use-random-iv)";
+                    match self.mode {
+                        CipherMode::Gcm => {
+                            let mut shown = true;
+                            ui.add_enabled(false, egui::Checkbox::new(&mut shown, random_iv_label));
+                        }
+                        CipherMode::Ecb => {
+                            let mut shown = false;
+                            ui.add_enabled(false, egui::Checkbox::new(&mut shown, random_iv_label));
+                        }
+                        _ => {
+                            ui.checkbox(&mut self.use_random_iv, random_iv_label);
+                        }
+                    }
                     if self.operation == Operation::Encrypt {
                         ui.checkbox(&mut self.wrap_mule_syntax, "Format Mule ![...]");
                     }
@@ -740,7 +766,7 @@ impl MuleApp {
                         self.show_key = !self.show_key;
                     }
 
-                    let status = appearance::key_status(&self.key);
+                    let status = appearance::key_status(&self.key, self.algorithm);
                     let color = match status {
                         KeyStatus::Empty => palette.muted,
                         KeyStatus::Valid(_) => palette.ok,
@@ -755,6 +781,10 @@ impl MuleApp {
                 });
                 ui.end_row();
             });
+
+        if self.algorithm != Algorithm::Aes {
+            appearance::muted(ui, &self.t("cipher.legacy_warning"));
+        }
 
         // Les deux cases sont des préférences durables : on les écrit dès qu'elles changent, pour qu'elles
         // survivent même à une fermeture brutale.
@@ -917,6 +947,17 @@ fn theme_key(theme: AppTheme) -> &'static str {
     match theme {
         AppTheme::Dark => "theme.dark",
         AppTheme::Light => "theme.light",
+    }
+}
+
+/// Clé i18n du texte d'aide de la clé pour un algorithme.
+fn key_hint_key(algorithm: Algorithm) -> &'static str {
+    match algorithm {
+        Algorithm::Aes => "cipher.key_hint.aes",
+        Algorithm::Blowfish => "cipher.key_hint.blowfish",
+        Algorithm::Des => "cipher.key_hint.des",
+        Algorithm::Desede => "cipher.key_hint.desede",
+        Algorithm::Rc2 => "cipher.key_hint.rc2",
     }
 }
 
@@ -1195,6 +1236,65 @@ mod focus_tests {
         let contenu = std::fs::read_to_string(&chemin).unwrap();
         assert!(contenu.contains("\"language\": \"fr\""));
         assert_eq!(app.t("cipher.key"), "Clé");
+    }
+
+    #[test]
+    fn modes_filtres_et_bascule_sur_cbc() {
+        let mut app = MuleApp::new(Config::default(), None);
+        let ctx = egui::Context::default();
+        app.algorithm = Algorithm::Aes;
+        app.mode = CipherMode::Gcm;
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+        assert_eq!(app.mode, CipherMode::Gcm);
+
+        // GCM n'existe pas pour DES : le mode retombe sur CBC.
+        app.algorithm = Algorithm::Des;
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+        assert_eq!(app.mode, CipherMode::Cbc);
+
+        // CFB reste valide quand on change d'algorithme : il est conservé.
+        app.mode = CipherMode::Cfb;
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+        app.algorithm = Algorithm::Blowfish;
+        let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+        assert_eq!(app.mode, CipherMode::Cfb);
+    }
+
+    #[test]
+    fn case_random_iv_grisee_ne_touche_pas_le_reglage_memorise() {
+        let mut app = MuleApp::new(Config::default(), None);
+        app.use_random_iv = true;
+        let ctx = egui::Context::default();
+        for mode in [CipherMode::Ecb, CipherMode::Gcm, CipherMode::Cbc] {
+            app.mode = mode;
+            let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+            assert!(app.use_random_iv, "réglage modifié par le mode {mode:?}");
+        }
+    }
+
+    #[test]
+    fn nouveaux_textes_affiches_dans_les_deux_langues_sans_panique() {
+        let mut app = MuleApp::new(Config::default(), None);
+        let ctx = egui::Context::default();
+        for language in Language::ALL {
+            app.translator.set_language(language);
+            for algorithm in Algorithm::ALL {
+                app.algorithm = algorithm;
+                if algorithm == Algorithm::Aes {
+                    app.mode = CipherMode::Gcm;
+                }
+                let _ = ctx.run(screen(), |ctx| app.ui(ctx));
+            }
+            for key in [
+                key_hint_key(Algorithm::Aes),
+                key_hint_key(Algorithm::Blowfish),
+                key_hint_key(Algorithm::Des),
+                key_hint_key(Algorithm::Desede),
+                key_hint_key(Algorithm::Rc2),
+            ] {
+                assert_ne!(app.t(key), key);
+            }
+        }
     }
 
     #[test]

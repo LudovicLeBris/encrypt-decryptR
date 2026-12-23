@@ -49,13 +49,41 @@ fn jar_engine(java: PathBuf, jar: PathBuf) -> Engine {
 }
 
 fn request(operation: Operation, key: &str, input: &str, random_iv: bool) -> Request {
+    request_alg(
+        operation,
+        Algorithm::Aes,
+        CipherMode::Cbc,
+        key,
+        input,
+        random_iv,
+    )
+}
+
+fn request_alg(
+    operation: Operation,
+    algorithm: Algorithm,
+    mode: CipherMode,
+    key: &str,
+    input: &str,
+    random_iv: bool,
+) -> Request {
     Request {
         operation,
-        algorithm: Algorithm::Aes,
-        mode: CipherMode::Cbc,
+        algorithm,
+        mode,
         key: key.to_string(),
         input: input.to_string(),
         use_random_iv: random_iv,
+    }
+}
+
+fn cle_pour(algorithm: Algorithm) -> &'static str {
+    match algorithm {
+        Algorithm::Aes => "1234567890123456",
+        Algorithm::Blowfish => "1234567890123456",
+        Algorithm::Des => "12345678",
+        Algorithm::Desede => "123456789012345678901234",
+        Algorithm::Rc2 => "1234567890123456",
     }
 }
 
@@ -242,6 +270,145 @@ fn erreurs_du_jar_remontees_en_clair() {
         matches!(mauvaise_cle, EngineError::Jar(JarError::ToolRejected(_))),
         "message : {mauvaise_cle:?}"
     );
+}
+
+/// Matrice des 21 combinaisons : parité octet pour octet sans Random IV, croisement sur GCM.
+#[test]
+fn parite_des_21_combinaisons_avec_le_jar() {
+    let Some((java, jar)) = setup("parite_21") else {
+        return;
+    };
+    let via_jar = jar_engine(java, jar);
+    let interne = Engine::default();
+
+    for algorithm in Algorithm::ALL {
+        let key = cle_pour(algorithm);
+        for &mode in CipherMode::allowed_for(algorithm) {
+            for texte in ["mule secure properties", "éàü €"] {
+                if mode == CipherMode::Gcm {
+                    let chiffre_interne = interne
+                        .process(&request_alg(
+                            Operation::Encrypt,
+                            algorithm,
+                            mode,
+                            key,
+                            texte,
+                            true,
+                        ))
+                        .expect("chiffrement interne GCM");
+                    let clair_jar = via_jar
+                        .process(&request_alg(
+                            Operation::Decrypt,
+                            algorithm,
+                            mode,
+                            key,
+                            &chiffre_interne,
+                            true,
+                        ))
+                        .expect("déchiffrement GCM par le JAR");
+                    assert_eq!(clair_jar, texte, "{algorithm:?}/GCM : JAR relit l'interne");
+
+                    let chiffre_jar = via_jar
+                        .process(&request_alg(
+                            Operation::Encrypt,
+                            algorithm,
+                            mode,
+                            key,
+                            texte,
+                            true,
+                        ))
+                        .expect("chiffrement GCM par le JAR");
+                    let clair_interne = interne
+                        .process(&request_alg(
+                            Operation::Decrypt,
+                            algorithm,
+                            mode,
+                            key,
+                            &chiffre_jar,
+                            true,
+                        ))
+                        .expect("déchiffrement GCM interne");
+                    assert_eq!(
+                        clair_interne, texte,
+                        "{algorithm:?}/GCM : interne relit le JAR"
+                    );
+                } else {
+                    let par_jar = via_jar
+                        .process(&request_alg(
+                            Operation::Encrypt,
+                            algorithm,
+                            mode,
+                            key,
+                            texte,
+                            false,
+                        ))
+                        .unwrap_or_else(|e| panic!("{algorithm:?}/{mode:?} JAR : {e:?}"));
+                    let par_interne = interne
+                        .process(&request_alg(
+                            Operation::Encrypt,
+                            algorithm,
+                            mode,
+                            key,
+                            texte,
+                            false,
+                        ))
+                        .unwrap_or_else(|e| panic!("{algorithm:?}/{mode:?} interne : {e:?}"));
+                    assert_eq!(par_jar, par_interne, "{algorithm:?}/{mode:?} « {texte} »");
+                }
+            }
+        }
+    }
+}
+
+/// Le tableau des bornes de clé de `Algorithm::key_length_ok` est confronté au JAR réel.
+#[test]
+fn bornes_de_cles_confirmees_par_le_jar() {
+    let Some((java, jar)) = setup("bornes") else {
+        return;
+    };
+    let via_jar = jar_engine(java, jar);
+
+    let cas: [(Algorithm, String, bool); 12] = [
+        (Algorithm::Aes, "123456789012345".to_string(), false),
+        (Algorithm::Aes, "1234567890123456".to_string(), true),
+        (Algorithm::Blowfish, "1234".to_string(), true),
+        (Algorithm::Blowfish, "x".repeat(56), true),
+        (Algorithm::Blowfish, "x".repeat(57), false),
+        (Algorithm::Des, "1234567".to_string(), false),
+        (Algorithm::Des, "12345678".to_string(), true),
+        (Algorithm::Desede, "1234567890123456".to_string(), false),
+        (
+            Algorithm::Desede,
+            "123456789012345678901234".to_string(),
+            true,
+        ),
+        (Algorithm::Rc2, "1234".to_string(), false),
+        (Algorithm::Rc2, "12345".to_string(), true),
+        (Algorithm::Rc2, "x".repeat(129), false),
+    ];
+
+    for (algorithm, key, attendu) in cas {
+        let resultat = via_jar.process(&request_alg(
+            Operation::Encrypt,
+            algorithm,
+            CipherMode::Cbc,
+            &key,
+            "secret",
+            true,
+        ));
+        assert_eq!(
+            resultat.is_ok(),
+            attendu,
+            "{algorithm:?} clé de {} octets : {resultat:?}",
+            key.len()
+        );
+        assert_eq!(
+            algorithm.key_length_ok(key.len()),
+            attendu,
+            "{algorithm:?} tableau interne, {} octets",
+            key.len()
+        );
+    }
 }
 
 /// Un chemin de JAR absent est signalé avant tout lancement de JVM.
